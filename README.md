@@ -19,7 +19,19 @@ Aplikasi Laravel untuk memantau:
 | `/admin/settings` | ✅ | Judul, interval polling/agent, batas offline, ambang CPU/RAM/Disk/Suhu, lama riwayat, Telegram |
 | `/admin/account` | ✅ | Ganti username/password, tambah/hapus admin |
 
-## Instalasi (Ubuntu 22.04/24.04)
+## Instalasi cepat di aaPanel / BT Panel
+
+1. aaPanel → Website → Add site `mon.snetwifi.com` (PHP 8.3).
+2. Login SSH sebagai root:
+   ```bash
+   git clone https://github.com/Shawir1312/netmon-laravel.git /root/netmon-laravel
+   bash /root/netmon-laravel/deploy/install-aapanel.sh /www/wwwroot/mon.snetwifi.com https://mon.snetwifi.com
+   ```
+3. Ikuti instruksi di akhir script (Running directory `/public`, matikan open_basedir, URL rewrite `laravel5`, SSL).
+
+Update versi baru: `cd /root/netmon-laravel && git pull && bash deploy/install-aapanel.sh /www/wwwroot/mon.snetwifi.com https://mon.snetwifi.com`
+
+## Instalasi manual (Ubuntu 22.04/24.04)
 
 ```bash
 sudo apt install -y nginx php8.3-fpm php8.3-cli php8.3-sqlite3 php8.3-mysql php8.3-mbstring php8.3-xml php8.3-curl php8.3-zip unzip composer
