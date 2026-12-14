@@ -64,8 +64,8 @@ async function load() {
   document.getElementById('issues').innerHTML = c.issues.map((i) => `<div class="issues">⚠ ${NM.esc(i.msg)}</div>`).join('');
   document.getElementById('ifs').innerHTML = (d.interfaces || []).map((i) => `<tr><td><span class="dot ${i.running ? 'up' : 'down'}"></span></td><td class="mono">${NM.esc(i.name)}</td><td class="muted">${NM.esc(i.type)}</td><td class="muted small">${NM.esc(i.comment)}</td><td>${NM.bps(i.rx_bps)}</td><td>${NM.bps(i.tx_bps)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">-</td></tr>';
   const s = r.series, ts = s.map((x) => x[0]);
-  NM.lineChart(document.getElementById('ch-cpu'), ts, [{ name: 'CPU', color: '#3b82f6', values: s.map((x) => x[1]) }, { name: 'RAM', color: '#22c55e', values: s.map((x) => x[2]) }], { max: 100, fmt: (v) => Math.round(v) + '%' });
-  NM.lineChart(document.getElementById('ch-net'), ts, [{ name: 'RX (download)', color: '#38bdf8', values: s.map((x) => x[3]) }, { name: 'TX (upload)', color: '#a78bfa', values: s.map((x) => x[4]) }], { fmt: NM.bps });
+  NM.lineChart(document.getElementById('ch-cpu'), ts, [{ name: 'CPU', color: 'var(--accent)', values: s.map((x) => x[1]) }, { name: 'RAM', color: 'var(--ok)', values: s.map((x) => x[2]) }], { max: 100, fmt: (v) => Math.round(v) + '%' });
+  NM.lineChart(document.getElementById('ch-net'), ts, [{ name: 'RX (download)', color: 'var(--rx)', values: s.map((x) => x[3]) }, { name: 'TX (upload)', color: 'var(--tx)', values: s.map((x) => x[4]) }], { fmt: NM.bps });
 }
 document.querySelectorAll('#range button').forEach((b) => b.onclick = () => { document.querySelectorAll('#range button').forEach((x) => x.classList.remove('on')); b.classList.add('on'); hours = +b.dataset.h; load(); });
 load(); setInterval(load, 30000);

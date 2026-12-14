@@ -77,6 +77,12 @@ class Health
             'disk' => $disk, 'temp' => $d['temp'] ?? null,
             'rx' => $d['net_rx'] ?? null, 'tx' => $d['net_tx'] ?? null,
             'services' => $d['services'] ?? [],
+            'mem_used' => $d['mem_used'] ?? null,
+            'swap' => self::pct($d['swap_used'] ?? 0, $d['swap_total'] ?? 0), 'swap_total' => $d['swap_total'] ?? null,
+            'disks' => collect($d['disks'] ?? [])->map(fn ($x) => ['mount' => $x['mount'], 'total' => $x['total'], 'used' => $x['used'], 'pct' => self::pct($x['used'], $x['total'])])->values()->all(),
+            'procs' => $d['procs'] ?? null, 'tcp' => $d['tcp_conn'] ?? null,
+            'kernel' => $d['kernel'] ?? null, 'cpu_model' => $d['cpu_model'] ?? null,
+            'reboot' => ! empty($d['reboot_required']),
             'last_seen' => $s->last_seen?->timestamp,
         ];
     }
@@ -95,6 +101,12 @@ class Health
             'temp' => $d['temperature'] ?? null, 'latency' => $d['latency'] ?? null,
             'wan' => $d['wan'] ?? null,
             'ppp' => $d['ppp_active'] ?? null, 'hotspot' => $d['hotspot_active'] ?? null, 'dhcp' => $d['dhcp_leases'] ?? null,
+            'cpu_count' => $d['cpu_count'] ?? null, 'arch' => $d['arch'] ?? null,
+            'mem_total' => $d['mem_total'] ?? null, 'mem_used' => isset($d['mem_total']) ? $d['mem_total'] - $d['mem_free'] : null,
+            'hdd' => isset($d['hdd_total']) ? self::pct($d['hdd_total'] - $d['hdd_free'], $d['hdd_total']) : null,
+            'voltage' => $d['voltage'] ?? null,
+            'if_up' => collect($d['interfaces'] ?? [])->where('running', true)->count(),
+            'if_total' => count($d['interfaces'] ?? []),
             'last_seen' => $m->last_seen?->timestamp,
         ];
     }

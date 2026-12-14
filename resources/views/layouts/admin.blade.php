@@ -1,11 +1,9 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+@include('partials.head')
 <meta name="csrf-token" content="{{ csrf_token() }}">
 <title>@yield('title', 'Admin') — {{ \App\Models\Setting::get('site_title') }}</title>
-<link rel="stylesheet" href="{{ asset('assets/netmon.css') }}">
-<script src="{{ asset('assets/netmon.js') }}"></script>
 </head>
 <body>
 <div class="admin">
@@ -21,6 +19,7 @@
       <a class="{{ $is('admin.settings') }}" href="{{ route('admin.settings') }}">⚙️ Pengaturan</a>
       <a class="{{ $is('admin.account') }}" href="{{ route('admin.account') }}">👤 Akun Admin</a>
       <a href="{{ route('monitor') }}" target="_blank">🖵 Monitor Publik ↗</a>
+      <a href="#" data-theme-btn>☀️ Light</a>
       <div class="sep"></div>
       <form method="POST" action="{{ route('logout') }}">@csrf
         <a href="#" onclick="this.closest('form').submit();return false">🚪 Keluar ({{ auth()->user()->username }})</a>

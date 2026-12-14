@@ -43,6 +43,6 @@ function render(d) {
   document.getElementById('c-mt').textContent = d.mikrotiks.length + ' router';
 }
 render(@json($overview));
-setInterval(async () => { try { render(await (await fetch(@json(route('admin.status')), { headers: { Accept: 'application/json' } })).json()); } catch (e) {} }, 15000);
+setInterval(async () => { try { render(await (await fetch(@json(route('admin.status', absolute: false)), { headers: { Accept: 'application/json' } })).json()); } catch (e) {} }, 15000);
 </script>
 @endpush

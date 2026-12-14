@@ -87,8 +87,8 @@ async function load() {
     + `<div class="kv" style="margin-top:6px"><span>↓ RX <b>${NM.bps(c.rx)}</b></span><span>↑ TX <b>${NM.bps(c.tx)}</b></span>${c.temp != null ? `<span>🌡 <b>${c.temp}°C</b></span>` : ''}</div>`;
   document.getElementById('issues').innerHTML = c.issues.map((i) => `<div class="issues">⚠ ${NM.esc(i.msg)}</div>`).join('');
   const s = r.series, ts = s.map((x) => x[0]);
-  NM.lineChart(document.getElementById('ch-cpu'), ts, [{ name: 'CPU', color: '#3b82f6', values: s.map((x) => x[1]) }, { name: 'RAM', color: '#22c55e', values: s.map((x) => x[2]) }], { max: 100, fmt: (v) => Math.round(v) + '%' });
-  NM.lineChart(document.getElementById('ch-net'), ts, [{ name: 'RX (download)', color: '#38bdf8', values: s.map((x) => x[3]) }, { name: 'TX (upload)', color: '#a78bfa', values: s.map((x) => x[4]) }], { fmt: NM.bps });
+  NM.lineChart(document.getElementById('ch-cpu'), ts, [{ name: 'CPU', color: 'var(--accent)', values: s.map((x) => x[1]) }, { name: 'RAM', color: 'var(--ok)', values: s.map((x) => x[2]) }], { max: 100, fmt: (v) => Math.round(v) + '%' });
+  NM.lineChart(document.getElementById('ch-net'), ts, [{ name: 'RX (download)', color: 'var(--rx)', values: s.map((x) => x[3]) }, { name: 'TX (upload)', color: 'var(--tx)', values: s.map((x) => x[4]) }], { fmt: NM.bps });
 }
 document.querySelectorAll('#range button').forEach((b) => b.onclick = () => { document.querySelectorAll('#range button').forEach((x) => x.classList.remove('on')); b.classList.add('on'); hours = +b.dataset.h; load(); });
 load(); setInterval(load, 30000);

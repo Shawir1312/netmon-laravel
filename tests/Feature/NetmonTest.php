@@ -31,8 +31,13 @@ class NetmonTest extends TestCase
         Server::create(['name' => 'Rahasia', 'type' => 'local', 'is_public' => false, 'enabled' => true]);
         Mikrotik::create(['name' => 'RB', 'host' => '10.8.8.8', 'username' => 'u', 'password' => 'p', 'is_public' => true, 'enabled' => true]);
 
+        config(['cache.stores.array.serialize' => true]); // tiru cache produksi (database/file)
+        EventLog::create(['level' => 'down', 'subject' => 'x', 'message' => 'y']);
         $this->get('/')->assertOk()->assertSee('Monitor');
-        $json = $this->getJson('/status.json')->assertOk()->json();
+        $this->getJson('/status.json')->assertOk();
+        $json = $this->getJson('/status.json')->assertOk()->json(); // panggilan ke-2 dari cache
+        $this->assertIsList($json['events']);
+        $this->assertSame('down', $json['events'][0]['level']);
         $this->assertSame(['Publik'], array_column($json['servers'], 'name'));
         $this->assertCount(1, $json['mikrotiks']);
         $this->assertStringNotContainsString('10.9.9.9', json_encode($json));

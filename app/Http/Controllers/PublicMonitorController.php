@@ -29,7 +29,11 @@ class PublicMonitorController extends Controller
                 }
                 unset($item);
             }
-            $o['events'] = Setting::get('public_show_events') ? EventLog::latest('id')->limit(10)->get(['level', 'subject', 'message', 'created_at']) : [];
+            // simpan sebagai array biasa (Laravel 13 tidak mengizinkan objek model di cache)
+            $o['events'] = Setting::get('public_show_events')
+                ? EventLog::latest('id')->limit(10)->get(['level', 'subject', 'message', 'created_at'])
+                    ->map(fn ($e) => ['level' => $e->level, 'subject' => $e->subject, 'message' => $e->message, 'created_at' => $e->created_at?->toIso8601String()])->all()
+                : [];
             return $o;
         });
         return response()->json($data);

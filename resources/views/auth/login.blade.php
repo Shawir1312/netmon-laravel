@@ -1,9 +1,8 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+@include('partials.head')
 <title>Login Admin — {{ \App\Models\Setting::get('site_title') }}</title>
-<link rel="stylesheet" href="{{ asset('assets/netmon.css') }}">
 </head>
 <body>
 <div class="login">
@@ -16,7 +15,7 @@
     <div class="field"><label>Password</label><input type="password" name="password" required></div>
     <label class="check"><input type="checkbox" name="remember" value="1"> Ingat saya</label>
     <button class="btn primary" style="width:100%;justify-content:center">Masuk</button>
-    <p class="small" style="text-align:center;margin-bottom:0"><a href="{{ route('monitor') }}">← Lihat monitor publik</a></p>
+    <p class="small" style="text-align:center;margin-bottom:0"><a href="{{ route('monitor') }}">← Lihat monitor publik</a> · <a href="#" data-theme-btn>☀️ Light</a></p>
   </form>
 </div>
 </body>
