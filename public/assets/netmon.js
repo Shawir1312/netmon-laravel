@@ -31,7 +31,7 @@ const NM = (() => {
   const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
   const icon = (n, s = 16) => `<svg class="ic" xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${(window.NMI || {})[n] || ''}</svg>`;
   const lvl = (p, w = 80, b = 90) => (p == null ? '' : p >= b ? 'bad' : p >= w ? 'warn' : '');
-  const lvlColor = (p, base) => (p == null ? 'var(--idle)' : p >= 90 ? 'var(--bad)' : p >= 80 ? 'var(--warn)' : base);
+  const lvlColor = (p, base) => (p == null ? 'var(--idle)' : base === 'good' ? (p >= 99 ? 'var(--ok)' : p >= 90 ? 'var(--warn)' : 'var(--bad)') : p >= 90 ? 'var(--bad)' : p >= 80 ? 'var(--warn)' : base);
   const meter = (label, p, text) => `<div class="meter"><span class="muted">${label}</span><div class="bar"><i class="${lvl(p)}" style="width:${Math.min(100, p ?? 0)}%"></i></div><span class="val">${text ?? (p == null ? '-' : p + '%')}</span></div>`;
 
   /* ring meter SVG (dipakai di kartu) */
@@ -183,6 +183,9 @@ const NM = (() => {
       data: { labels, datasets: sets.map((s) => { const col = resolve(s.color); return { label: s.label, data: s.data, borderColor: col, backgroundColor: grad(ctx, col), fill: s.fill ?? true, spanGaps: true }; }) },
       options: baseOpts(o.fmt || ((v) => v), o.max),
     });
+    const has = sets.some((s) => (s.data || []).some((v) => v != null));
+    if (canvas.parentElement) canvas.parentElement.classList.toggle('nodata', !has);
+    if (!has) { ch.options.scales.x.display = false; ch.options.scales.y.display = false; ch.update('none'); }
     ch._nm = { ts, sets, o, kind: 'area' }; charts.add(ch);
     return ch;
   }
@@ -234,7 +237,7 @@ const NM = (() => {
     if ($('kpis')) $('kpis').innerHTML = kpis(d);
     if ($('avail')) {
       const cv = $('avail').querySelector('canvas');
-      gauge(cv, s.availability, 'var(--ok)', true);
+      gauge(cv, s.availability, 'good', true);
       $('avail').querySelector('.gv').innerHTML = `<div><b>${s.availability == null ? '–' : s.availability + '%'}</b><span>${s.up} / ${s.monitored} online</span></div>`;
     }
     if ($('breakdown')) $('breakdown').innerHTML = breakdown(d.breakdown);
@@ -260,12 +263,12 @@ const NM = (() => {
       const keep = (a) => (opts.filter === 'problem' ? a.filter((x) => x.status === 'offline' || x.status === 'warning') : a);
       const local = keep(sort(d.servers.filter((x) => x.type !== 'vps'))), vps = keep(sort(d.servers.filter((x) => x.type === 'vps'))), mt = keep(sort(d.mikrotiks));
       const href = opts.href || (() => null);
-      const sec = (ic, title, items, fn) => items.length ? `<div class="section-title"><span class="bar-l"></span>${icon(ic, 17)} ${title} <span class="count">${items.length} perangkat</span></div><div class="grid">${items.map((c) => fn(c, href(c))).join('')}</div>` : '';
+      const sec = (ic, title, items, fn) => items.length ? `<section class="dsec" style="--n:${items.length}"><div class="section-title"><span class="bar-l"></span>${icon(ic, 17)} ${title} <span class="count">${items.length} perangkat</span></div><div class="grid">${items.map((c) => fn(c, href(c))).join('')}</div></section>` : '';
       let html;
       if (!s.total) html = `<div class="empty-big">${icon('monitor', 28)}<div style="margin-top:8px">Belum ada perangkat yang ditampilkan.</div><div class="small">${opts.emptyHint || ''}</div></div>`;
       else if (!local.length && !vps.length && !mt.length) html = `<div class="empty-big">${icon('circle-check', 28)}<div style="margin-top:8px">Tidak ada perangkat bermasalah.</div></div>`;
       else if (opts.view === 'table') html = `<div style="margin-top:20px">${table([...local, ...vps], mt, opts.href)}</div>`;
-      else html = sec('server', 'Server Lokal', local, serverCard) + sec('cloud', 'VPS', vps, serverCard) + sec('router', 'MikroTik Cabang', mt, mikrotikCard);
+      else html = `<div class="dsecs">${sec('server', 'Server Lokal', local, serverCard) + sec('cloud', 'VPS', vps, serverCard) + sec('router', 'MikroTik Cabang', mt, mikrotikCard)}</div>`;
       $('devices').innerHTML = html;
     }
   }

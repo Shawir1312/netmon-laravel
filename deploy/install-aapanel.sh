@@ -59,9 +59,11 @@ if [ -f "$TARGET/.user.ini" ]; then chattr -i "$TARGET/.user.ini" 2>/dev/null ||
 rm -f "$TARGET/index.html" "$TARGET/404.html" "$TARGET/.htaccess" "$TARGET/.user.ini"
 if [ "$SRC" != "$TARGET" ]; then
   echo "[*] Menyalin kode ke $TARGET ..."
-  tar -C "$SRC" --exclude=.git --exclude=vendor --exclude=.env --exclude='database/*.sqlite' -cf - . | tar -C "$TARGET" -xf -
+  # pola diawali ./ supaya hanya folder di root yang dikecualikan (public/assets/vendor tetap ikut)
+  tar -C "$SRC" --exclude=./.git --exclude=./vendor --exclude=./.env --exclude='./database/*.sqlite' -cf - . | tar -C "$TARGET" -xf -
 fi
 cd "$TARGET"
+[ -f public/assets/vendor/chart.umd.min.js ] || { echo "[!] public/assets/vendor/chart.umd.min.js tidak ada, salin ulang gagal"; exit 1; }
 
 echo "[*] composer install..."
 COMPOSER_ALLOW_SUPERUSER=1 "$PHP" "$COMPOSER" install --no-dev --optimize-autoloader --no-interaction

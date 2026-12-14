@@ -288,3 +288,9 @@ pre.code{background:var(--input);border:1px solid var(--line);border-radius:9px;
   .kpis{grid-template-columns:repeat(2,1fr);gap:8px}.kpi{padding:12px}.kpi .v{font-size:22px}.kpi .kpi-ic{width:28px;height:28px}
   .grid{grid-template-columns:1fr}
 }
+
+/* kelompok perangkat berdampingan, memenuhi lebar layar */
+.dsecs{display:flex;flex-wrap:wrap;gap:0 18px;align-items:flex-start}
+.dsec{flex:var(--n) 1 calc(var(--n) * 340px);min-width:min(100%,330px)}
+.dsec .grid,.noc .dsec .grid{grid-template-columns:repeat(auto-fill,minmax(330px,1fr))}
+.chartbox.nodata::after{content:'Belum ada data riwayat — grafik terisi otomatis setiap polling';position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-size:13px;pointer-events:none;background:linear-gradient(transparent,transparent)}
