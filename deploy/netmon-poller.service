@@ -1,0 +1,16 @@
+# Opsional: pengganti cron jika ingin polling MikroTik di bawah 1 menit secara terus-menerus.
+# cp deploy/netmon-poller.service /etc/systemd/system/ && systemctl enable --now netmon-poller
+# (Jika memakai ini, hapus baris netmon:poll di routes/console.php agar tidak dobel.)
+[Unit]
+Description=NetMon MikroTik poller
+After=network-online.target mysql.service
+
+[Service]
+User=www-data
+WorkingDirectory=/var/www/netmon
+ExecStart=/usr/bin/php artisan netmon:poll --loop
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,115 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\EventLog;
+use App\Models\Mikrotik;
+use App\Models\Server;
+use App\Models\User;
+use App\Services\RouterOsClient;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class NetmonTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function report(Server $s, array $extra = [])
+    {
+        return $this->withToken($s->token)->postJson('/api/agent/report', array_merge([
+            'hostname' => 'srv1', 'os' => 'Ubuntu 24.04', 'cpu' => 12.5, 'cores' => 4, 'uptime' => 3600,
+            'mem_total' => 8e9, 'mem_used' => 2e9, 'disks' => [['mount' => '/', 'fs' => 'ext4', 'total' => 1e11, 'used' => 3e10]],
+            'services' => [['name' => 'nginx', 'state' => 'active']],
+        ], $extra));
+    }
+
+    public function test_public_monitor_tanpa_login_dan_tidak_membocorkan_ip(): void
+    {
+        Server::create(['name' => 'Publik', 'type' => 'vps', 'host' => '10.9.9.9', 'is_public' => true, 'enabled' => true]);
+        Server::create(['name' => 'Rahasia', 'type' => 'local', 'is_public' => false, 'enabled' => true]);
+        Mikrotik::create(['name' => 'RB', 'host' => '10.8.8.8', 'username' => 'u', 'password' => 'p', 'is_public' => true, 'enabled' => true]);
+
+        $this->get('/')->assertOk()->assertSee('Monitor');
+        $json = $this->getJson('/status.json')->assertOk()->json();
+        $this->assertSame(['Publik'], array_column($json['servers'], 'name'));
+        $this->assertCount(1, $json['mikrotiks']);
+        $this->assertStringNotContainsString('10.9.9.9', json_encode($json));
+        $this->assertStringNotContainsString('10.8.8.8', json_encode($json));
+    }
+
+    public function test_admin_butuh_login(): void
+    {
+        $this->get('/admin')->assertRedirect('/login');
+        $this->get('/admin/settings')->assertRedirect('/login');
+    }
+
+    public function test_login_dan_halaman_admin(): void
+    {
+        $u = User::create(['name' => 'a', 'username' => 'admin', 'email' => 'a@x.id', 'password' => Hash::make('rahasia1')]);
+        $this->post('/login', ['username' => 'admin', 'password' => 'salah'])->assertSessionHasErrors('username');
+        $this->post('/login', ['username' => 'admin', 'password' => 'rahasia1'])->assertRedirect('/admin');
+
+        $s = Server::create(['name' => 'S1', 'type' => 'local', 'enabled' => true, 'is_public' => true]);
+        $m = Mikrotik::create(['name' => 'M1', 'host' => '127.0.0.1', 'port' => 1, 'username' => 'u', 'password' => 'p', 'enabled' => true, 'is_public' => true]);
+        foreach (['/admin', '/admin/servers', '/admin/servers/create', "/admin/servers/{$s->id}", "/admin/servers/{$s->id}/edit",
+            '/admin/mikrotiks', '/admin/mikrotiks/create', "/admin/mikrotiks/{$m->id}", "/admin/mikrotiks/{$m->id}/edit",
+            '/admin/settings', '/admin/account', '/admin/events'] as $url) {
+            $this->actingAs($u)->get($url)->assertOk();
+        }
+        $this->assertSame('p', $m->fresh()->password);
+        $this->assertNotSame('p', \DB::table('mikrotiks')->value('password')); // tersimpan terenkripsi
+    }
+
+    public function test_crud_server_dan_simpan_pengaturan(): void
+    {
+        $u = User::create(['name' => 'a', 'username' => 'admin', 'email' => 'a@x.id', 'password' => Hash::make('rahasia1')]);
+        $this->actingAs($u)->post('/admin/servers', ['name' => 'VPS SG', 'type' => 'vps', 'services' => 'nginx, mysql', 'is_public' => 1, 'enabled' => 1])->assertRedirect();
+        $s = Server::firstOrFail();
+        $this->assertSame(['nginx', 'mysql'], $s->serviceList());
+        $this->assertSame(40, strlen($s->token));
+
+        $this->actingAs($u)->put('/admin/settings', [
+            'site_title' => 'NOC Kantor', 'public_refresh' => 10, 'poll_interval' => 20, 'agent_interval' => 15, 'offline_after' => 90,
+            'warn_cpu' => 80, 'warn_mem' => 85, 'warn_disk' => 85, 'warn_temp' => 70, 'history_hours' => 24,
+        ])->assertRedirect();
+        $this->get('/')->assertSee('NOC Kantor');
+    }
+
+    public function test_agent_report_dan_alert(): void
+    {
+        Http::fake(['api.telegram.org/*' => Http::response(['ok' => true])]);
+        $s = Server::create(['name' => 'S1', 'type' => 'local', 'services' => 'nginx', 'enabled' => true, 'is_public' => true]);
+
+        $this->withToken('salah')->postJson('/api/agent/report', [])->assertStatus(401);
+        $this->report($s)->assertOk()->assertJson(['ok' => true, 'services' => ['nginx']]);
+        $this->assertSame('online', \App\Services\Health::server($s->fresh())['status']);
+
+        // service mati -> peringatan + event
+        $this->report($s, ['services' => [['name' => 'nginx', 'state' => 'failed']]])->assertOk();
+        $this->assertSame('warning', \App\Services\Health::server($s->fresh())['status']);
+        $this->assertTrue(EventLog::where('level', 'warn')->where('message', 'like', '%nginx%')->exists());
+
+        // agent berhenti -> offline
+        $s->fresh()->forceFill(['last_seen' => now()->subHour()])->save();
+        app(\App\Services\AlertManager::class)->checkAll();
+        $this->assertTrue(EventLog::where('level', 'down')->exists());
+    }
+
+    public function test_agent_install_script(): void
+    {
+        $s = Server::create(['name' => 'S1', 'type' => 'local', 'enabled' => true, 'is_public' => true]);
+        $this->get('/agent/install.sh?token=x')->assertNotFound();
+        $this->get('/agent/install.sh?token='.$s->token)->assertOk()->assertSee($s->token, false);
+        $this->get('/agent/netmon-agent.py')->assertOk()->assertSee('NetMon agent');
+    }
+
+    public function test_routeros_helper(): void
+    {
+        $this->assertSame(9 * 86400 + 3 * 3600 + 4 * 60 + 5, RouterOsClient::parseUptime('1w2d03:04:05'));
+        $this->assertSame(3 * 3600 + 5, RouterOsClient::parseUptime('3h5s'));
+        $this->assertSame("\x05", RouterOsClient::encodeLength(5));
+        $this->assertSame("\x81\x00", RouterOsClient::encodeLength(0x100));
+    }
+}
