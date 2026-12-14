@@ -18,7 +18,7 @@ for v in 85 84 83; do
   [ -x "/www/server/php/$v/bin/php" ] && { PHP="/www/server/php/$v/bin/php"; break; }
 done
 [ -z "$PHP" ] && command -v php >/dev/null && PHP="$(command -v php)"
-[ -n "$PHP" ] || { echo "PHP 8.3+ tidak ditemukan. Install PHP 8.3 dari App Store aaPanel."; exit 1; }
+[ -n "$PHP" ] || { echo "PHP 8.3+ tidak ditemukan. Install PHP 8.3 atau 8.4 dari App Store aaPanel."; exit 1; }
 "$PHP" -r 'exit(version_compare(PHP_VERSION,"8.3.0",">=")?0:1);' || { echo "Butuh PHP >= 8.3 (sekarang $("$PHP" -r 'echo PHP_VERSION;'))"; exit 1; }
 echo "[*] PHP: $PHP ($("$PHP" -r 'echo PHP_VERSION;'))"
 
@@ -33,7 +33,8 @@ for fn in proc_open putenv exec stream_socket_client symlink; do
   echo ",$DISABLED," | grep -q ",$fn," && BAD="$BAD $fn"
 done
 if [ -n "$MISSING$BAD" ]; then
-  echo "[!] Perbaiki dulu di aaPanel → App Store → PHP 8.3 → Setting:"
+  PHPVER="$("$PHP" -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;')"
+  echo "[!] Perbaiki dulu di aaPanel → App Store → PHP $PHPVER → Setting:"
   [ -n "$MISSING" ] && echo "    - Install extensions:$MISSING"
   [ -n "$BAD" ] && echo "    - Disabled functions, hapus dari daftar:$BAD"
   echo "    Lalu jalankan script ini lagi."
