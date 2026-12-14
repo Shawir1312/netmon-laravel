@@ -15,6 +15,7 @@ Aplikasi Laravel untuk memantau:
 | `/admin` Dashboard | ✅ | Semua perangkat + peringatan scheduler |
 | `/admin/servers` | ✅ | Tambah/edit/hapus server, perintah instal agent 1 baris, token, grafik CPU/RAM/trafik |
 | `/admin/mikrotiks` | ✅ | Tambah/edit/hapus router, **Tes Koneksi**, Poll sekarang, tabel interface, grafik |
+| `/admin/netmon` | ✅ | **Net Monitor**: grafik trafik per interface MikroTik (now/avg/peak RX-TX), rentang Live (langsung dari router tiap 3 dtk) / 1 jam / 6 jam / 24 jam / 7 hari / 30 hari |
 | `/admin/events` | ✅ | Log DOWN / UP / PERINGATAN / NORMAL |
 | `/admin/settings` | ✅ | Judul, interval polling/agent, batas offline, ambang CPU/RAM/Disk/Suhu, lama riwayat, Telegram |
 | `/admin/account` | ✅ | Ganti username/password, tambah/hapus admin |
@@ -105,6 +106,16 @@ Lalu Admin → MikroTik Cabang → **Tambah**, klik **Tes Koneksi**, pilih inter
 Router cabang di belakang NAT/IP dinamis: hubungkan lewat VPN (WireGuard/SSTP/L2TP) ke dashboard, atau port-forward + DDNS.
 Password router disimpan **terenkripsi** dengan `APP_KEY` (jangan ganti APP_KEY setelah data diisi).
 
+## Update aplikasi
+
+```bash
+cd /root/netmon-laravel && git pull
+bash deploy/install-aapanel.sh /www/wwwroot/mon.snetwifi.com https://mon.snetwifi.com
+```
+
+Agent v1.1 menambah **Disk I/O** dan **IP address**. Untuk server yang sudah terpasang agent lama,
+jalankan ulang perintah instalasi agent (Admin → Server → detail → "Perintah instalasi / update agent").
+
 ## Notifikasi Telegram
 
 Pengaturan → isi Bot Token (@BotFather) & Chat ID → **Kirim pesan tes**. Notifikasi dikirim saat perangkat DOWN, UP kembali,
@@ -130,7 +141,9 @@ app/Http/Controllers/AgentController.php        API agent + script instalasi
 app/Http/Controllers/PublicMonitorController.php Monitor publik
 app/Http/Controllers/Admin/*      Panel admin
 resources/agent/                  Agent Python + install.sh
-public/assets/netmon.{css,js}     Tampilan & grafik (tanpa CDN, bisa offline)
+public/assets/netmon.{css,js}     Tampilan, tema light/dark, renderer dashboard
+public/assets/vendor/chart.umd.min.js  Chart.js 4 (MIT) — dimuat lokal, tanpa CDN
+resources/icons/                  Ikon Lucide (ISC)
 ```
 
 Uji: `php artisan test`

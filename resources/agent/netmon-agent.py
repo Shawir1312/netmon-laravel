@@ -15,7 +15,7 @@ import time
 import urllib.request
 import urllib.error
 
-AGENT_VERSION = "1.0.0"
+AGENT_VERSION = "1.1.0"
 CONF_FILE = os.environ.get("NETMON_CONF", "/etc/netmon-agent.conf")
 REAL_FS = {"ext2", "ext3", "ext4", "xfs", "btrfs", "zfs", "f2fs", "jfs", "reiserfs", "ntfs", "vfat", "exfat", "nfs", "nfs4", "cifs"}
 SKIP_IF = ("lo", "veth", "docker", "br-", "virbr", "vnet", "tun", "tap", "cali", "flannel", "cni", "kube")
@@ -63,6 +63,33 @@ def net_bytes():
         rx += int(f[0])
         tx += int(f[8])
     return rx, tx
+
+
+DISK_RE = __import__("re").compile(r"^(sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|nvme\d+n\d+|mmcblk\d+)$")
+
+
+def disk_bytes():
+    """Total byte dibaca/ditulis semua disk fisik (tanpa partisi) dari /proc/diskstats."""
+    r = w = 0
+    for line in read("/proc/diskstats").splitlines():
+        f = line.split()
+        if len(f) > 9 and DISK_RE.match(f[2]):
+            r += int(f[5]) * 512
+            w += int(f[9]) * 512
+    return r, w
+
+
+def ip_addresses():
+    out = []
+    try:
+        res = subprocess.run(["ip", "-o", "addr", "show", "scope", "global"], capture_output=True, text=True, timeout=5).stdout
+        for line in res.splitlines():
+            f = line.split()
+            if len(f) > 3 and f[2] in ("inet", "inet6") and not f[1].startswith(SKIP_IF):
+                out.append({"if": f[1], "addr": f[3].split("/")[0]})
+    except Exception:
+        pass
+    return out[:10]
 
 
 def meminfo():
@@ -161,6 +188,7 @@ def main():
     interval, services = 30, []
     prev_cpu = cpu_times()
     prev_net, prev_t = net_bytes(), time.time()
+    prev_disk = disk_bytes()
     time.sleep(1)
     while True:
         try:
@@ -174,6 +202,10 @@ def main():
             net_rx = max(0, int((cur_net[0] - prev_net[0]) * 8 / dt)) if dt > 0 else 0
             net_tx = max(0, int((cur_net[1] - prev_net[1]) * 8 / dt)) if dt > 0 else 0
             prev_net, prev_t = cur_net, now
+            cur_disk = disk_bytes()
+            disk_r = max(0, int((cur_disk[0] - prev_disk[0]) / dt)) if dt > 0 else 0
+            disk_w = max(0, int((cur_disk[1] - prev_disk[1]) / dt)) if dt > 0 else 0
+            prev_disk = cur_disk
 
             mt, mu, st, su = meminfo()
             payload = {
@@ -189,6 +221,8 @@ def main():
                 "mem_total": mt, "mem_used": mu, "swap_total": st, "swap_used": su,
                 "disks": disks(),
                 "net_rx": net_rx, "net_tx": net_tx,
+                "disk_read": disk_r, "disk_write": disk_w,
+                "ips": ip_addresses(),
                 "temp": temperature(),
                 "procs": sum(1 for p in os.listdir("/proc") if p.isdigit()),
                 "tcp_conn": tcp_connections(),

@@ -21,6 +21,9 @@
     <input type="text" name="wan_interface" id="wan" list="iflist" value="{{ old('wan_interface', $mikrotik->wan_interface) }}" placeholder="mis. ether1 / pppoe-out1 (kosong = ether1)">
     <datalist id="iflist">@foreach ($mikrotik->last_data['interfaces'] ?? [] as $if)<option value="{{ $if['name'] }}">@endforeach</datalist>
     <div class="hint">Trafik & status link interface ini ditampilkan di kartu monitor. Jika down → peringatan.</div></div>
+  <div class="field"><label>Interface untuk Net Monitor (grafik per interface)</label>
+    <input type="text" name="monitored_interfaces" value="{{ old('monitored_interfaces', $mikrotik->monitored_interfaces) }}" placeholder="mis. ether1, pppoe-out1, vlan10 (kosong = semua interface yang running)">
+    <div class="hint">Riwayat trafik interface ini disimpan & ditampilkan di menu Net Monitor. Pisahkan dengan koma.</div></div>
   <label class="check"><input type="checkbox" name="is_public" value="1" @checked(old('is_public', $mikrotik->is_public))> Tampilkan di halaman Monitor Publik (IP tidak ditampilkan)</label>
   <label class="check"><input type="checkbox" name="enabled" value="1" @checked(old('enabled', $mikrotik->enabled))> Aktif dipolling</label>
   <div id="test-res"></div>

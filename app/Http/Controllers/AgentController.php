@@ -34,6 +34,8 @@ class AgentController extends Controller
             'disks' => 'nullable|array|max:50', 'disks.*.mount' => 'required|string|max:255', 'disks.*.fs' => 'nullable|string|max:30',
             'disks.*.total' => 'required|numeric', 'disks.*.used' => 'required|numeric',
             'net_rx' => 'nullable|numeric', 'net_tx' => 'nullable|numeric', 'temp' => 'nullable|numeric',
+            'disk_read' => 'nullable|numeric', 'disk_write' => 'nullable|numeric',
+            'ips' => 'nullable|array|max:20', 'ips.*.if' => 'nullable|string|max:50', 'ips.*.addr' => 'nullable|string|max:64',
             'procs' => 'nullable|integer', 'tcp_conn' => 'nullable|integer', 'reboot_required' => 'nullable|boolean',
             'services' => 'nullable|array|max:100', 'services.*.name' => 'required|string|max:100', 'services.*.state' => 'required|string|max:30',
         ]);
@@ -46,6 +48,7 @@ class AgentController extends Controller
             MetricHistory::add('server', $server->id, [
                 'cpu' => $d['cpu'] ?? null, 'mem' => Health::pct($d['mem_used'] ?? 0, $d['mem_total'] ?? 0),
                 'rx' => $d['net_rx'] ?? null, 'tx' => $d['net_tx'] ?? null,
+                'disk_r' => $d['disk_read'] ?? null, 'disk_w' => $d['disk_write'] ?? null,
             ]);
         }
         $alerts->process($server, $server->label(), Health::server($server));

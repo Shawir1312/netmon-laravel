@@ -90,7 +90,9 @@ class MikrotikController extends Controller
             'username' => 'required|string|max:100',
             'password' => ($creating ? 'required' : 'nullable').'|string|max:255',
             'wan_interface' => 'nullable|string|max:100',
+            'monitored_interfaces' => 'nullable|string|max:2000',
         ]);
+        $v['monitored_interfaces'] = implode(',', array_filter(array_map('trim', preg_split('/[\s,]+/', (string) ($v['monitored_interfaces'] ?? '')))));
         $v['use_tls'] = $request->boolean('use_tls');
         $v['port'] = $v['port'] ?? ($v['use_tls'] ? 8729 : 8728);
         $v['branch'] ??= '';

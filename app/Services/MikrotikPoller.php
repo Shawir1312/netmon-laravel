@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\InterfaceHistory;
 use App\Models\MetricHistory;
 use App\Models\Mikrotik;
 use Throwable;
@@ -91,12 +92,47 @@ class MikrotikPoller
                 'cpu' => $data['cpu'],
                 'mem' => Health::pct($data['mem_total'] - $data['mem_free'], $data['mem_total']),
                 'rx' => $wan['rx_bps'] ?? null, 'tx' => $wan['tx_bps'] ?? null,
+                'lat' => $latency,
             ]);
+
+            // Riwayat trafik per interface (untuk Net Monitor)
+            $watch = $m->watchedInterfaces();
+            $ts = time();
+            $rows = [];
+            foreach ($interfaces as $i) {
+                if ($i['rx_bps'] === null) continue;
+                if ($watch ? ! in_array($i['name'], $watch) : ! $i['running']) continue;
+                $rows[] = ['mikrotik_id' => $m->id, 'name' => $i['name'], 'ts' => $ts, 'rx' => $i['rx_bps'], 'tx' => $i['tx_bps']];
+            }
+            foreach (array_chunk($rows, 200) as $chunk) InterfaceHistory::insert($chunk);
 
             return ['ok' => true, 'data' => $data];
         } catch (Throwable $e) {
             $api->close();
             $m->forceFill(['last_poll' => now(), 'last_error' => $e->getMessage()])->save();
+            return ['ok' => false, 'error' => $e->getMessage()];
+        }
+    }
+
+    /** Trafik real-time (bps) beberapa interface langsung dari router: /interface/monitor-traffic once. */
+    public function live(Mikrotik $m, array $names): array
+    {
+        $api = new RouterOsClient($m->host, $m->port ?: ($m->use_tls ? 8729 : 8728), $m->use_tls, 6);
+        try {
+            $t0 = microtime(true);
+            $api->connect();
+            $api->login($m->username, (string) $m->password);
+            $lat = (int) round((microtime(true) - $t0) * 1000);
+            $out = [];
+            foreach (array_chunk($names, 20) as $chunk) {
+                foreach ($api->print('/interface/monitor-traffic', ['=interface='.implode(',', $chunk), '=once=']) as $r) {
+                    $out[$r['name'] ?? ''] = ['rx' => (float) ($r['rx-bits-per-second'] ?? 0), 'tx' => (float) ($r['tx-bits-per-second'] ?? 0)];
+                }
+            }
+            $api->close();
+            return ['ok' => true, 'ts' => time(), 'latency' => $lat, 'data' => $out];
+        } catch (Throwable $e) {
+            $api->close();
             return ['ok' => false, 'error' => $e->getMessage()];
         }
     }

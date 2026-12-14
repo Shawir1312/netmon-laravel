@@ -1,4 +1,4 @@
-@php $v = @filemtime(public_path('assets/netmon.css')) . @filemtime(public_path('assets/netmon.js')); @endphp
+@php $v = substr(md5(@filemtime(public_path('assets/netmon.css')) . @filemtime(public_path('assets/netmon.js')) . @filemtime(public_path('assets/icons.js'))), 0, 8); @endphp
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script>
@@ -9,5 +9,7 @@
   })();
 </script>
 <link rel="stylesheet" href="{{ asset('assets/netmon.css') }}?v={{ $v }}">
+<script src="{{ asset('assets/vendor/chart.umd.min.js') }}"></script>
+<script src="{{ asset('assets/icons.js') }}?v={{ $v }}"></script>
 <script src="{{ asset('assets/netmon.js') }}?v={{ $v }}"></script>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📡</text></svg>">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234f7cff' stroke-width='2.2' stroke-linecap='round'><path d='M22 12h-4l-3 9L9 3l-3 9H2'/></svg>">

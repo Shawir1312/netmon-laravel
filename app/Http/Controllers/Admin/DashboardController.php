@@ -13,8 +13,6 @@ class DashboardController extends Controller
     {
         $lastPoll = Cache::get('netmon.last_poll');
         return view('admin.dashboard', [
-            'overview' => Health::overview(false),
-            'events' => EventLog::latest('id')->limit(15)->get(),
             'schedulerOk' => $lastPoll && time() - $lastPoll < 180,
             'lastPoll' => $lastPoll,
         ]);
@@ -22,7 +20,17 @@ class DashboardController extends Controller
 
     public function status()
     {
-        return response()->json(Health::overview(false));
+        $o = Health::overview(false);
+        foreach (['servers' => 'server', 'mikrotiks' => 'mikrotik'] as $list => $kind) {
+            foreach ($o[$list] as &$item) {
+                $item['spark'] = array_map(fn ($r) => $r[1], \App\Models\MetricHistory::series($kind, $item['id'], 1, 40));
+            }
+            unset($item);
+        }
+        $o['trend'] = Health::trend($o);
+        $o['events'] = \App\Models\EventLog::latest('id')->limit(10)->get()
+            ->map(fn ($e) => ['level' => $e->level, 'subject' => $e->subject, 'message' => $e->message, 'created_at' => $e->created_at?->toIso8601String()])->all();
+        return response()->json($o);
     }
 
     public function events()

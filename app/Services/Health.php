@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\MetricHistory;
 use App\Models\Mikrotik;
 use App\Models\Server;
 use App\Models\Setting;
@@ -81,6 +82,8 @@ class Health
             'swap' => self::pct($d['swap_used'] ?? 0, $d['swap_total'] ?? 0), 'swap_total' => $d['swap_total'] ?? null,
             'disks' => collect($d['disks'] ?? [])->map(fn ($x) => ['mount' => $x['mount'], 'total' => $x['total'], 'used' => $x['used'], 'pct' => self::pct($x['used'], $x['total'])])->values()->all(),
             'procs' => $d['procs'] ?? null, 'tcp' => $d['tcp_conn'] ?? null,
+            'disk_r' => $d['disk_read'] ?? null, 'disk_w' => $d['disk_write'] ?? null,
+            'ips' => $public ? [] : ($d['ips'] ?? []), 'agent' => $d['agent_version'] ?? null,
             'kernel' => $d['kernel'] ?? null, 'cpu_model' => $d['cpu_model'] ?? null,
             'reboot' => ! empty($d['reboot_required']),
             'last_seen' => $s->last_seen?->timestamp,
@@ -124,15 +127,60 @@ class Health
         $mikrotiks = $mq->get()->map(fn ($m) => self::mikrotikCard($m, $publicOnly))->all();
 
         $all = array_merge($servers, $mikrotiks);
-        $count = fn ($st) => count(array_filter($all, fn ($x) => $x['status'] === $st));
+        $count = fn ($st, $list = null) => count(array_filter($list ?? $all, fn ($x) => $x['status'] === $st));
+        $active = array_filter($all, fn ($x) => in_array($x['status'], ['online', 'warning', 'offline']));
+        $up = count(array_filter($active, fn ($x) => $x['status'] !== 'offline'));
+        $lat = array_filter(array_column($mikrotiks, 'latency'), fn ($v) => $v !== null);
+        $rx = array_sum(array_map(fn ($m) => $m['wan']['rx_bps'] ?? 0, array_filter($mikrotiks, fn ($m) => $m['status'] !== 'offline')));
+        $tx = array_sum(array_map(fn ($m) => $m['wan']['tx_bps'] ?? 0, array_filter($mikrotiks, fn ($m) => $m['status'] !== 'offline')));
+
+        $groups = [
+            'local' => array_values(array_filter($servers, fn ($x) => $x['type'] !== 'vps')),
+            'vps' => array_values(array_filter($servers, fn ($x) => $x['type'] === 'vps')),
+            'mikrotik' => $mikrotiks,
+        ];
+        $breakdown = [];
+        foreach ($groups as $g => $list) {
+            $breakdown[$g] = ['total' => count($list), 'online' => $count('online', $list), 'warning' => $count('warning', $list), 'offline' => $count('offline', $list), 'pending' => $count('pending', $list)];
+        }
+
+        // Daftar masalah aktif, offline dulu
+        $problems = [];
+        foreach ($all as $x) {
+            if (! in_array($x['status'], ['offline', 'warning'])) continue;
+            foreach ($x['issues'] as $i) {
+                if (! empty($i['soft'])) continue;
+                $problems[] = ['name' => $x['name'], 'kind' => $x['kind'], 'group' => $x['kind'] === 'mikrotik' ? ($x['branch'] ?? '') : ($x['location'] ?? ''), 'status' => $x['status'], 'msg' => $i['msg']];
+            }
+        }
+        usort($problems, fn ($a, $b) => ($a['status'] === 'offline' ? 0 : 1) <=> ($b['status'] === 'offline' ? 0 : 1));
+
         return [
             'generated_at' => now()->timestamp,
             'summary' => [
                 'total' => count($all), 'online' => $count('online'), 'warning' => $count('warning'),
                 'offline' => $count('offline'), 'pending' => $count('pending'),
+                'availability' => $active ? round($up / count($active) * 100, 1) : null,
+                'up' => $up, 'monitored' => count($active),
+                'avg_latency' => $lat ? round(array_sum($lat) / count($lat)) : null,
+                'wan_rx' => $rx, 'wan_tx' => $tx,
+                'avg_cpu' => ($c = array_filter(array_column($all, 'cpu'), fn ($v) => $v !== null)) ? round(array_sum($c) / count($c), 1) : null,
             ],
+            'breakdown' => $breakdown,
+            'problems' => array_slice($problems, 0, 12),
             'servers' => $servers,
             'mikrotiks' => $mikrotiks,
+        ];
+    }
+
+    /** Trend 24 jam: CPU rata-rata server & MikroTik, total trafik WAN, latency rata-rata. */
+    public static function trend(array $overview, float $hours = 24): array
+    {
+        $sid = array_column($overview['servers'], 'id');
+        $mid = array_column($overview['mikrotiks'], 'id');
+        return [
+            'server' => MetricHistory::aggregate('server', $sid, $hours, 144, true),
+            'mikrotik' => MetricHistory::aggregate('mikrotik', $mid, $hours, 144, true),
         ];
     }
 }

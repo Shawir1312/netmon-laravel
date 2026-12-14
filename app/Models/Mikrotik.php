@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class Mikrotik extends Model
 {
-    protected $fillable = ['name', 'branch', 'host', 'port', 'use_tls', 'username', 'password', 'wan_interface', 'is_public', 'enabled'];
+    protected $fillable = ['name', 'branch', 'host', 'port', 'use_tls', 'username', 'password', 'wan_interface', 'monitored_interfaces', 'is_public', 'enabled'];
 
     protected $hidden = ['password', 'counters'];
 
@@ -28,7 +28,16 @@ class Mikrotik extends Model
 
     protected static function booted(): void
     {
-        static::deleting(fn (Mikrotik $m) => MetricHistory::where('kind', 'mikrotik')->where('ref_id', $m->id)->delete());
+        static::deleting(function (Mikrotik $m) {
+            MetricHistory::where('kind', 'mikrotik')->where('ref_id', $m->id)->delete();
+            InterfaceHistory::where('mikrotik_id', $m->id)->delete();
+        });
+    }
+
+    /** Interface yang direkam riwayatnya. Kosong = semua interface yang running. */
+    public function watchedInterfaces(): array
+    {
+        return array_values(array_filter(array_map('trim', explode(',', (string) $this->monitored_interfaces))));
     }
 
     public function label(): string

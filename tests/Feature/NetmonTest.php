@@ -60,7 +60,8 @@ class NetmonTest extends TestCase
         $m = Mikrotik::create(['name' => 'M1', 'host' => '127.0.0.1', 'port' => 1, 'username' => 'u', 'password' => 'p', 'enabled' => true, 'is_public' => true]);
         foreach (['/admin', '/admin/servers', '/admin/servers/create', "/admin/servers/{$s->id}", "/admin/servers/{$s->id}/edit",
             '/admin/mikrotiks', '/admin/mikrotiks/create', "/admin/mikrotiks/{$m->id}", "/admin/mikrotiks/{$m->id}/edit",
-            '/admin/settings', '/admin/account', '/admin/events'] as $url) {
+            '/admin/settings', '/admin/account', '/admin/events', '/admin/netmon', "/admin/netmon?id={$m->id}",
+            "/admin/netmon/{$m->id}/series?hours=6", "/admin/servers/{$s->id}/history", "/admin/mikrotiks/{$m->id}/history", '/admin/status.json'] as $url) {
             $this->actingAs($u)->get($url)->assertOk();
         }
         $this->assertSame('p', $m->fresh()->password);
@@ -100,6 +101,23 @@ class NetmonTest extends TestCase
         $s->fresh()->forceFill(['last_seen' => now()->subHour()])->save();
         app(\App\Services\AlertManager::class)->checkAll();
         $this->assertTrue(EventLog::where('level', 'down')->exists());
+    }
+
+    public function test_riwayat_interface_dan_agregat(): void
+    {
+        $m = Mikrotik::create(['name' => 'M1', 'host' => '127.0.0.1', 'username' => 'u', 'password' => 'p', 'enabled' => true, 'is_public' => true]);
+        $t = time();
+        foreach ([[600, 100, 10], [300, 300, 30], [10, 200, 20]] as [$ago, $rx, $tx]) {
+            \App\Models\InterfaceHistory::create(['mikrotik_id' => $m->id, 'name' => 'ether1', 'ts' => $t - $ago, 'rx' => $rx, 'tx' => $tx]);
+            \App\Models\MetricHistory::create(['kind' => 'mikrotik', 'ref_id' => $m->id, 'ts' => $t - $ago, 'cpu' => 10, 'rx' => $rx, 'tx' => $tx, 'lat' => 5]);
+        }
+        $s = \App\Models\InterfaceHistory::seriesFor($m->id, 1);
+        $this->assertEqualsWithDelta(300, $s['ether1']['peak_rx'], 0.01);
+        $this->assertEqualsWithDelta(200, $s['ether1']['now_rx'], 0.01);
+        $this->assertEqualsWithDelta(200, $s['ether1']['avg_rx'], 0.01);
+        $agg = \App\Models\MetricHistory::aggregate('mikrotik', [$m->id], 1);
+        $this->assertNotEmpty($agg);
+        $this->assertSame(5.0, (float) $agg[0][4]);
     }
 
     public function test_agent_install_script(): void

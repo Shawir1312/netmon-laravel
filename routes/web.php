@@ -34,6 +34,10 @@ Route::middleware('auth')->prefix('admin')->name('admin.')->group(function () {
     Route::post('mikrotiks/{mikrotik}/poll', [Admin\MikrotikController::class, 'pollNow'])->name('mikrotiks.poll');
     Route::get('mikrotiks/{mikrotik}/history', [Admin\MikrotikController::class, 'history'])->name('mikrotiks.history');
 
+    Route::get('netmon', [Admin\NetMonitorController::class, 'index'])->name('netmon');
+    Route::get('netmon/{mikrotik}/series', [Admin\NetMonitorController::class, 'series'])->name('netmon.series');
+    Route::get('netmon/{mikrotik}/live', [Admin\NetMonitorController::class, 'live'])->name('netmon.live')->middleware('throttle:120,1');
+
     Route::get('settings', [Admin\SettingController::class, 'edit'])->name('settings');
     Route::put('settings', [Admin\SettingController::class, 'update'])->name('settings.update');
     Route::post('settings/telegram-test', [Admin\SettingController::class, 'testTelegram'])->name('settings.telegram');

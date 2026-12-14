@@ -3,92 +3,137 @@
 @section('content')
 @php $d = $server->last_data ?? []; @endphp
 <div class="pagehead">
-  <h1>{{ $server->name }}</h1>
-  <span class="badge {{ $card['status'] }}" id="st">{{ $card['status'] }}</span>
-  <span class="tag">{{ $server->type === 'vps' ? 'VPS' : 'Lokal' }}</span>
-  <span class="muted">{{ $server->location }}</span>
+  <div>
+    <div class="eyebrow">{{ $server->type === 'vps' ? 'VPS' : 'Server Lokal' }} · {{ $server->location ?: 'tanpa lokasi' }}</div>
+    <h1 style="display:flex;align-items:center;gap:12px">{{ $server->name }} <span class="badge {{ $card['status'] }}" id="st">{{ $card['status'] }}</span></h1>
+    <div class="lead">Laporan agent terakhir <b id="seen">{{ $server->last_seen?->diffForHumans() ?? 'belum pernah' }}</b></div>
+    <div class="uline"></div>
+  </div>
   <div class="spacer"></div>
-  <a class="btn sm" href="{{ route('admin.servers.edit', $server) }}">✏️ Edit</a>
+  <div class="seg" id="range"><button data-h="1">1 jam</button><button data-h="6" class="on">6 jam</button><button data-h="24">24 jam</button><button data-h="48">48 jam</button><button data-h="168">7 hari</button></div>
+  <a class="btn" href="{{ route('admin.servers.edit', $server) }}"><x-icon name="pencil" size="14" />Edit</a>
 </div>
 
 @if (! $server->last_seen)
 <div class="panel" style="border-color:var(--accent)">
-  <h2>🚀 Pasang agent di server ini</h2>
-  <p class="muted">Login SSH ke server Ubuntu tersebut lalu jalankan:</p>
+  <div class="ph"><x-icon name="zap" /><span class="t">Pasang agent di server ini</span></div>
+  <p class="muted" style="margin-top:0">Login SSH ke server Ubuntu tersebut lalu jalankan:</p>
 @else
-<details class="panel"><summary style="cursor:pointer;font-weight:600">🔧 Perintah instalasi agent &amp; token</summary>
-  <p class="muted">Jalankan di server Ubuntu (lokal/VPS) untuk memasang / memperbarui agent:</p>
+<details class="panel"><summary style="cursor:pointer;font-weight:600;display:flex;gap:8px;align-items:center"><x-icon name="settings" /> Perintah instalasi / update agent &amp; token</summary>
+  <p class="muted">Jalankan di server Ubuntu (lokal/VPS) untuk memasang / memperbarui agent (agent terpasang: v{{ $d['agent_version'] ?? '-' }}, terbaru v1.1.0):</p>
 @endif
-  <pre class="code mono" id="cmd">{{ $installCmd }}</pre>
+  <pre class="code" id="cmd">{{ $installCmd }}</pre>
   <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
-    <button class="btn sm" onclick="navigator.clipboard.writeText(document.getElementById('cmd').textContent);this.textContent='✔ Disalin'">📋 Salin perintah</button>
+    <button class="btn sm" onclick="navigator.clipboard.writeText(document.getElementById('cmd').textContent);this.textContent='✔ Disalin'">Salin perintah</button>
     <form class="inline" method="POST" action="{{ route('admin.servers.token', $server) }}" onsubmit="return confirm('Token lama tidak berlaku lagi. Lanjutkan?')">@csrf<button class="btn sm danger">Buat token baru</button></form>
   </div>
-  <p class="muted small">Syarat: server bisa mengakses <span class="mono">{{ url('/') }}</span>. Agent hanya butuh python3 (sudah ada di Ubuntu). Uninstall: <span class="mono">sudo systemctl disable --now netmon-agent</span></p>
+  <p class="muted small">Syarat: server bisa mengakses <span class="mono">{{ url('/') }}</span>. Uninstall: <span class="mono">sudo systemctl disable --now netmon-agent</span></p>
 @if (! $server->last_seen)</div>@else</details>@endif
 
-<div class="cols">
+<div id="issues"></div>
+
+<div class="g3">
   <div class="panel">
-    <h2>Informasi Sistem</h2>
-    <table><tbody>
-      <tr><td class="muted">Hostname</td><td>{{ $d['hostname'] ?? '-' }}</td></tr>
-      <tr><td class="muted">OS</td><td>{{ $d['os'] ?? '-' }}</td></tr>
-      <tr><td class="muted">Kernel</td><td>{{ $d['kernel'] ?? '-' }}</td></tr>
-      <tr><td class="muted">CPU</td><td>{{ $d['cpu_model'] ?? '-' }} ({{ $d['cores'] ?? '?' }} core)</td></tr>
-      <tr><td class="muted">IP pelapor</td><td class="mono">{{ $d['ip'] ?? '-' }}</td></tr>
-      <tr><td class="muted">Uptime</td><td id="i-up">-</td></tr>
-      <tr><td class="muted">Load average</td><td>{{ isset($d['load']) ? implode(' / ', $d['load']) : '-' }}</td></tr>
-      <tr><td class="muted">Proses / Koneksi TCP</td><td>{{ $d['procs'] ?? '-' }} / {{ $d['tcp_conn'] ?? '-' }}</td></tr>
-      <tr><td class="muted">Swap</td><td id="i-swap">-</td></tr>
-      <tr><td class="muted">Agent</td><td>v{{ $d['agent_version'] ?? '-' }} · laporan {{ $server->last_seen?->diffForHumans() ?? 'belum pernah' }}</td></tr>
-      @if (! empty($d['reboot_required']))<tr><td class="muted">Catatan</td><td style="color:var(--warn)">Perlu reboot (ada update kernel)</td></tr>@endif
+    <div class="ph"><x-icon name="cpu" /><span class="t">Server Info</span></div>
+    <table class="info"><tbody>
+      <tr><td>Hostname</td><td>{{ $d['hostname'] ?? '-' }}</td></tr>
+      <tr><td>OS</td><td>{{ $d['os'] ?? '-' }}</td></tr>
+      <tr><td>Kernel</td><td>{{ $d['kernel'] ?? '-' }}</td></tr>
+      <tr><td>Uptime</td><td id="i-up">-</td></tr>
+      <tr><td>CPU</td><td title="{{ $d['cpu_model'] ?? '' }}">{{ $d['cores'] ?? '?' }} core</td></tr>
+      <tr><td>Load average</td><td id="i-load">-</td></tr>
+      <tr><td>Proses / TCP</td><td id="i-proc">-</td></tr>
+      <tr><td>IP Address</td><td>
+        @forelse ($d['ips'] ?? [] as $ip)<div>{{ $ip['addr'] }} <span class="muted">({{ $ip['if'] }})</span></div>@empty {{ $d['ip'] ?? '-' }} <span class="muted">(pelapor)</span> @endforelse
+      </td></tr>
     </tbody></table>
   </div>
   <div class="panel">
-    <h2>Kesehatan</h2>
-    <div class="meters" id="meters"></div>
-    <div id="issues"></div>
-    <h3 style="margin-top:16px">Disk</h3>
-    <table><thead><tr><th>Mount</th><th>FS</th><th>Terpakai</th><th>Total</th><th>%</th></tr></thead><tbody>
-      @forelse ($d['disks'] ?? [] as $disk)
-        @php $p = \App\Services\Health::pct($disk['used'], $disk['total']); @endphp
-        <tr><td class="mono">{{ $disk['mount'] }}</td><td>{{ $disk['fs'] ?? '' }}</td><td class="b" data-b="{{ $disk['used'] }}"></td><td class="b" data-b="{{ $disk['total'] }}"></td>
-          <td style="color:{{ $p >= \App\Models\Setting::num('warn_disk') ? 'var(--bad)' : 'inherit' }}">{{ $p }}%</td></tr>
-      @empty <tr><td colspan="5" class="muted">-</td></tr> @endforelse
-    </tbody></table>
-    @if (! empty($d['services']))
-      <h3 style="margin-top:16px">Service</h3>
-      <div class="svc">@foreach ($d['services'] as $sv)<span class="{{ $sv['state'] === 'active' ? '' : 'down' }}">{{ $sv['name'] }}: {{ $sv['state'] }}</span>@endforeach</div>
-    @endif
+    <div class="ph"><x-icon name="memory-stick" /><span class="t">Memory</span><span class="r" id="swap"></span></div>
+    <div class="gauge"><canvas id="g-mem"></canvas><div class="gv" id="gv-mem"></div></div>
+    <div class="gauge-sub" id="gs-mem">-</div>
+  </div>
+  <div class="panel">
+    <div class="ph"><x-icon name="hard-drive" /><span class="t">Storage (<span id="root-mnt">/</span>)</span><span class="r" id="temp"></span></div>
+    <div class="gauge"><canvas id="g-disk"></canvas><div class="gv" id="gv-disk"></div></div>
+    <div class="gauge-sub" id="gs-disk">-</div>
   </div>
 </div>
 
-<div class="panel">
-  <div class="pagehead" style="margin-bottom:8px"><h2 style="margin:0">Grafik</h2><div class="spacer"></div>
-    <div class="seg" id="range"><button data-h="1">1 jam</button><button data-h="6" class="on">6 jam</button><button data-h="24">24 jam</button><button data-h="48">48 jam</button><button data-h="168">7 hari</button></div></div>
-  <div class="cols">
-    <div><h3>CPU &amp; RAM (%)</h3><div id="ch-cpu"></div></div>
-    <div><h3>Trafik Jaringan</h3><div id="ch-net"></div></div>
+<div class="g3">
+  <div class="panel">
+    <div class="ph"><x-icon name="activity" /><span class="t">CPU Usage</span><span class="r" id="v-cpu">-</span></div>
+    <div class="chartbox"><canvas id="ch-cpu"></canvas></div>
+  </div>
+  <div class="panel">
+    <div class="ph"><x-icon name="wifi" /><span class="t">Network I/O</span><span class="r" id="v-net">-</span></div>
+    <div class="legend"><span><i style="background:var(--rx)"></i>RX</span><span><i style="background:var(--tx)"></i>TX</span></div>
+    <div class="chartbox sm" style="height:166px"><canvas id="ch-net"></canvas></div>
+  </div>
+  <div class="panel">
+    <div class="ph"><x-icon name="database" /><span class="t">Disk I/O</span><span class="r" id="v-dio">-</span></div>
+    <div class="legend"><span><i style="background:var(--lat)"></i>Read</span><span><i style="background:var(--disk)"></i>Write</span></div>
+    <div class="chartbox sm" style="height:166px"><canvas id="ch-dio"></canvas></div>
+  </div>
+</div>
+
+<div class="g21">
+  <div class="panel">
+    <div class="ph"><x-icon name="hard-drive" /><span class="t">Partisi Disk</span></div>
+    <div class="table-wrap"><table class="dense"><thead><tr><th>Mount</th><th>FS</th><th>Terpakai</th><th>Total</th><th style="width:40%">Penggunaan</th></tr></thead><tbody>
+      @forelse ($d['disks'] ?? [] as $disk)
+        @php $p = \App\Services\Health::pct($disk['used'], $disk['total']); @endphp
+        <tr><td class="mono">{{ $disk['mount'] }}</td><td>{{ $disk['fs'] ?? '' }}</td><td class="num b" data-b="{{ $disk['used'] }}"></td><td class="num b" data-b="{{ $disk['total'] }}"></td>
+          <td><div class="meter" style="grid-template-columns:1fr 54px"><div class="bar"><i class="{{ $p >= 90 ? 'bad' : ($p >= 80 ? 'warn' : '') }}" style="width:{{ $p }}%"></i></div><span class="val">{{ $p }}%</span></div></td></tr>
+      @empty <tr><td colspan="5" class="muted">-</td></tr> @endforelse
+    </tbody></table></div>
+  </div>
+  <div class="panel">
+    <div class="ph"><x-icon name="list" /><span class="t">Service</span></div>
+    @if (! empty($d['services']))
+      <table class="info"><tbody>
+        @foreach ($d['services'] as $sv)<tr><td class="mono">{{ $sv['name'] }}</td><td><span class="badge {{ $sv['state'] === 'active' ? 'online' : 'offline' }}">{{ $sv['state'] }}</span></td></tr>@endforeach
+      </tbody></table>
+    @else
+      <div class="muted small">Belum ada service dipantau. Tambahkan di <a href="{{ route('admin.servers.edit', $server) }}">Edit</a> (mis. nginx, mysql).</div>
+    @endif
   </div>
 </div>
 @endsection
 @push('scripts')
 <script>
 document.querySelectorAll('.b').forEach((e) => e.textContent = NM.bytes(e.dataset.b));
-const histUrl = @json(route('admin.servers.history', $server));
+const histUrl = @json(route('admin.servers.history', $server, false));
 let hours = 6;
 async function load() {
   const r = await (await fetch(histUrl + '?hours=' + hours, { headers: { Accept: 'application/json' } })).json();
   const c = r.card, d = r.data || {};
   const st = document.getElementById('st'); st.className = 'badge ' + c.status; st.textContent = NM.STATUS[c.status];
+  document.getElementById('seen').textContent = NM.ago(c.last_seen);
   document.getElementById('i-up').textContent = NM.uptime(c.uptime);
-  document.getElementById('i-swap').textContent = d.swap_total ? NM.bytes(d.swap_used) + ' / ' + NM.bytes(d.swap_total) : '-';
-  document.getElementById('meters').innerHTML = NM.meter('CPU', c.cpu) + NM.meter('RAM', c.mem, c.mem != null ? c.mem + '% · ' + NM.bytes(d.mem_used) + ' / ' + NM.bytes(d.mem_total) : '-') + NM.meter('Disk', c.disk)
-    + `<div class="kv" style="margin-top:6px"><span>↓ RX <b>${NM.bps(c.rx)}</b></span><span>↑ TX <b>${NM.bps(c.tx)}</b></span>${c.temp != null ? `<span>🌡 <b>${c.temp}°C</b></span>` : ''}</div>`;
-  document.getElementById('issues').innerHTML = c.issues.map((i) => `<div class="issues">⚠ ${NM.esc(i.msg)}</div>`).join('');
+  document.getElementById('i-load').textContent = c.load ? c.load.map((x) => Number(x).toFixed(2)).join(' / ') : '-';
+  document.getElementById('i-proc').textContent = (c.procs ?? '-') + ' / ' + (c.tcp ?? '-');
+  document.getElementById('issues').innerHTML = c.issues.filter((i) => i.key !== 'pending').map((i) => `<div class="alert ${c.status === 'offline' ? 'err' : 'warn'}">${NM.esc(i.msg)}</div>`).join('');
+
+  NM.gauge(document.getElementById('g-mem'), c.mem, 'var(--mem)');
+  document.getElementById('gv-mem').innerHTML = `<div><b>${c.mem ?? '–'}%</b><span>Used</span></div>`;
+  document.getElementById('gs-mem').textContent = `${NM.bytes(d.mem_used)} / ${NM.bytes(d.mem_total)}`;
+  document.getElementById('swap').textContent = d.swap_total ? `swap ${NM.bytes(d.swap_used)} / ${NM.bytes(d.swap_total)}` : '';
+  const root = (c.disks || []).find((x) => x.mount === '/') || (c.disks || [])[0];
+  NM.gauge(document.getElementById('g-disk'), root ? root.pct : null, 'var(--disk)');
+  document.getElementById('root-mnt').textContent = root ? root.mount : '/';
+  document.getElementById('gv-disk').innerHTML = `<div><b>${root ? root.pct : '–'}%</b><span>Used</span></div>`;
+  document.getElementById('gs-disk').textContent = root ? `${NM.bytes(root.used)} / ${NM.bytes(root.total)}` : '-';
+  document.getElementById('temp').textContent = c.temp != null ? `suhu ${c.temp}°C` : '';
+
+  document.getElementById('v-cpu').textContent = c.cpu != null ? c.cpu + '%' : '-';
+  document.getElementById('v-net').innerHTML = `<span class="d">↓${NM.bps(c.rx)}</span> <span class="u">↑${NM.bps(c.tx)}</span>`;
+  document.getElementById('v-dio').innerHTML = c.disk_r != null ? `<span style="color:var(--lat)">R:${NM.bytes(c.disk_r, '/s')}</span> <span style="color:var(--disk)">W:${NM.bytes(c.disk_w, '/s')}</span>` : '<span class="muted">update agent ke v1.1</span>';
+
   const s = r.series, ts = s.map((x) => x[0]);
-  NM.lineChart(document.getElementById('ch-cpu'), ts, [{ name: 'CPU', color: 'var(--accent)', values: s.map((x) => x[1]) }, { name: 'RAM', color: 'var(--ok)', values: s.map((x) => x[2]) }], { max: 100, fmt: (v) => Math.round(v) + '%' });
-  NM.lineChart(document.getElementById('ch-net'), ts, [{ name: 'RX (download)', color: 'var(--rx)', values: s.map((x) => x[3]) }, { name: 'TX (upload)', color: 'var(--tx)', values: s.map((x) => x[4]) }], { fmt: NM.bps });
+  NM.area(document.getElementById('ch-cpu'), ts, [{ label: 'CPU', color: 'var(--cpu)', data: s.map((x) => x[1]) }, { label: 'RAM', color: 'var(--mem)', data: s.map((x) => x[2]), fill: false }], { max: 100, fmt: (v) => Math.round(v) + '%' });
+  NM.area(document.getElementById('ch-net'), ts, [{ label: 'RX', color: 'var(--rx)', data: s.map((x) => x[3]) }, { label: 'TX', color: 'var(--tx)', data: s.map((x) => x[4]) }], { fmt: NM.bps });
+  NM.area(document.getElementById('ch-dio'), ts, [{ label: 'Read', color: 'var(--lat)', data: s.map((x) => x[5]) }, { label: 'Write', color: 'var(--disk)', data: s.map((x) => x[6]) }], { fmt: (v) => NM.bytes(v, '/s') });
 }
 document.querySelectorAll('#range button').forEach((b) => b.onclick = () => { document.querySelectorAll('#range button').forEach((x) => x.classList.remove('on')); b.classList.add('on'); hours = +b.dataset.h; load(); });
 load(); setInterval(load, 30000);

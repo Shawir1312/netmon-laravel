@@ -23,6 +23,7 @@ class PublicMonitorController extends Controller
     {
         $data = Cache::remember('netmon.public.status', 5, function () {
             $o = Health::overview(true);
+            $o['trend'] = Health::trend($o);
             foreach (['servers' => 'server', 'mikrotiks' => 'mikrotik'] as $list => $kind) {
                 foreach ($o[$list] as &$item) {
                     $item['spark'] = array_map(fn ($r) => $r[1], MetricHistory::series($kind, $item['id'], 1, 40));

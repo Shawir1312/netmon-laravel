@@ -1,17 +1,17 @@
-/* NetMon - helper front-end (tanpa dependensi) */
+/* NetMon - helper front-end (Chart.js dimuat lokal dari /assets/vendor) */
 const NM = (() => {
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const bytes = (b) => {
+  const bytes = (b, suf = '') => {
     if (b == null) return '-';
     const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; b = Number(b);
     while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
-    return (i ? b.toFixed(b < 10 ? 1 : 0) : b) + ' ' + u[i];
+    return (i ? b.toFixed(b < 10 ? 1 : 0) : Math.round(b)) + ' ' + u[i] + suf;
   };
   const bps = (v) => {
     if (v == null) return '-';
     const u = ['bps', 'Kbps', 'Mbps', 'Gbps']; let i = 0; v = Number(v);
     while (v >= 1000 && i < u.length - 1) { v /= 1000; i++; }
-    return v.toFixed(v < 10 && i ? 1 : 0) + ' ' + u[i];
+    return (i ? v.toFixed(v < 10 ? 2 : v < 100 ? 1 : 0) : Math.round(v)) + ' ' + u[i];
   };
   const uptime = (s) => {
     if (s == null) return '-';
@@ -23,56 +23,70 @@ const NM = (() => {
     const s = Math.max(0, Math.round(Date.now() / 1000 - ts));
     return s < 60 ? `${s} dtk lalu` : s < 3600 ? `${Math.floor(s / 60)} mnt lalu` : s < 86400 ? `${Math.floor(s / 3600)} jam lalu` : `${Math.floor(s / 86400)} hari lalu`;
   };
+  const hm = (ts, withDate) => {
+    const d = new Date(ts * 1000);
+    return (withDate ? d.getDate() + '/' + (d.getMonth() + 1) + ' ' : '') + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  };
   const STATUS = { online: 'Online', warning: 'Peringatan', offline: 'Offline', pending: 'Menunggu', disabled: 'Nonaktif' };
+  const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  const icon = (n, s = 16) => `<svg class="ic" xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${(window.NMI || {})[n] || ''}</svg>`;
   const lvl = (p, w = 80, b = 90) => (p == null ? '' : p >= b ? 'bad' : p >= w ? 'warn' : '');
+  const lvlColor = (p, base) => (p == null ? 'var(--idle)' : p >= 90 ? 'var(--bad)' : p >= 80 ? 'var(--warn)' : base);
   const meter = (label, p, text) => `<div class="meter"><span class="muted">${label}</span><div class="bar"><i class="${lvl(p)}" style="width:${Math.min(100, p ?? 0)}%"></i></div><span class="val">${text ?? (p == null ? '-' : p + '%')}</span></div>`;
+
+  /* ring meter SVG (dipakai di kartu) */
+  function ring(p, label, sub, base = 'var(--accent)') {
+    const r = 30, c = 2 * Math.PI * r, v = Math.max(0, Math.min(100, p ?? 0));
+    return `<div class="ring"><svg viewBox="0 0 72 72"><circle cx="36" cy="36" r="${r}" fill="none" style="stroke:var(--panel2)" stroke-width="7"/>
+      <circle cx="36" cy="36" r="${r}" fill="none" style="stroke:${lvlColor(p, base)}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${(v / 100) * c} ${c}" transform="rotate(-90 36 36)"/>
+      <text x="36" y="40" text-anchor="middle" style="fill:var(--text);font-weight:800;font-size:14px">${p == null ? '–' : Math.round(p) + '%'}</text></svg>
+      <div class="rl">${label}</div><div class="rs">${sub || '&nbsp;'}</div></div>`;
+  }
 
   function spark(values, color = 'var(--accent)') {
     const v = (values || []).map((x) => (x == null ? null : Number(x)));
     if (v.filter((x) => x != null).length < 2) return '';
-    const w = 300, h = 34, n = v.length;
-    let d = '', started = false;
+    const w = 300, h = 36, n = v.length;
+    let d = '', started = false, first = null, lastX = 0;
     v.forEach((y, i) => {
       if (y == null) { started = false; return; }
       const X = (i / (n - 1)) * w, Y = h - 2 - (Math.min(100, y) / 100) * (h - 4);
-      d += (started ? 'L' : 'M') + X.toFixed(1) + ',' + Y.toFixed(1); started = true;
+      if (first == null) first = X;
+      d += (started ? 'L' : 'M') + X.toFixed(1) + ',' + Y.toFixed(1); started = true; lastX = X;
     });
-    return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><path d="${d}" fill="none" style="stroke:${color}" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
+    return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><path d="${d}L${lastX},${h}L${first},${h}Z" style="fill:${color};opacity:.12"/><path d="${d}" fill="none" style="stroke:${color}" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`;
   }
 
-  function issues(c) {
+  const issues = (c) => {
     const list = (c.issues || []).filter((i) => i.key !== 'pending');
-    return list.length ? `<div class="issues">⚠ ${list.map((i) => esc(i.msg)).join(' · ')}</div>` : '';
-  }
-
+    return list.length ? `<div class="issues">${icon('triangle-alert', 14)}<span>${list.map((i) => esc(i.msg)).join(' · ')}</span></div>` : '';
+  };
   const stat = (k, v, cls = '') => `<div class="stat ${cls}"><div class="k">${k}</div><div class="v">${v}</div></div>`;
   const pctCls = (p, w = 80, b = 90) => (p == null ? '' : p >= b ? 'bad' : p >= w ? 'warn' : '');
-  const foot = (left, ts) => `<div class="foot"><span>${left}</span><span>⟳ ${ago(ts)}</span></div>`;
+  const foot = (left, ts) => `<div class="foot"><span>${left}</span><span>${icon('refresh-cw', 11)} ${ago(ts)}</span></div>`;
+  const head = (c, ic, sub) => `<div class="head"><div class="dev-ic">${icon(ic, 19)}</div><div style="flex:1;min-width:0"><div class="title">${esc(c.name)}</div><div class="sub">${sub}</div></div><span class="badge ${c.status}">${STATUS[c.status] || c.status}</span></div>`;
 
   function serverCard(c, href) {
     const tag = href ? 'a' : 'div';
     const svc = (c.services || []).length ? `<div class="svc">${c.services.map((s) => `<span class="${s.state === 'active' ? '' : 'down'}">${s.state === 'active' ? '●' : '✖'} ${esc(s.name)}</span>`).join('')}</div>` : '';
-    const disks = (c.disks || []).length > 1
-      ? `<div class="disks">${c.disks.map((d) => meter('💾 ' + esc(d.mount), d.pct, `${d.pct ?? '-'}% · ${bytes(d.used)}/${bytes(d.total)}`)).join('')}</div>`
-      : '';
     const d0 = (c.disks || [])[0];
+    const disks = (c.disks || []).length > 1 ? `<div class="disks">${c.disks.map((d) => meter(esc(d.mount), d.pct, `${d.pct ?? '-'}% · ${bytes(d.total)}`)).join('')}</div>` : '';
     const load = c.load ? `${Number(c.load[0]).toFixed(2)} <small>${c.load.slice(1).map((x) => Number(x).toFixed(1)).join(' ')}</small>` : '-';
     const loadCls = c.load && c.cores ? pctCls((c.load[0] / c.cores) * 100, 80, 120) : '';
+    const sub = `<span class="tag">${c.type === 'vps' ? 'VPS' : 'LOKAL'}</span> ${esc(c.location || '')}${c.host ? ' · <span class="mono">' + esc(c.host) + '</span>' : ''}`;
     return `<${tag} class="card ${c.status}" ${href ? `href="${href}"` : ''}>
-      <div class="head"><div style="flex:1;min-width:0"><div class="title">${c.type === 'vps' ? '☁️' : '🖥️'} ${esc(c.name)}</div>
-        <div class="sub"><span class="tag">${c.type === 'vps' ? 'VPS' : 'Lokal'}</span> ${esc(c.location || '')} ${c.host ? '· <span class="mono">' + esc(c.host) + '</span>' : ''}</div></div>
-        <span class="badge ${c.status}">${STATUS[c.status] || c.status}</span></div>
-      <div class="meters">
-        ${meter('CPU', c.cpu, c.cpu == null ? '-' : `${c.cpu}%${c.cores ? ' · ' + c.cores + ' core' : ''}`)}
-        ${meter('RAM', c.mem, c.mem == null ? '-' : `${c.mem}% · ${bytes(c.mem_used)}/${bytes(c.mem_total)}`)}
-        ${(c.disks || []).length <= 1 ? meter('Disk', c.disk, d0 ? `${c.disk}% · ${bytes(d0.used)}/${bytes(d0.total)}` : '-') : ''}
-        ${c.swap_total ? meter('Swap', c.swap, `${c.swap ?? 0}%`) : ''}
+      ${head(c, c.type === 'vps' ? 'cloud' : 'server', sub)}
+      <div class="rings">
+        ${ring(c.cpu, 'CPU', c.cores ? c.cores + ' core' : '', 'var(--cpu)')}
+        ${ring(c.mem, 'RAM', c.mem_total ? bytes(c.mem_used) + '/' + bytes(c.mem_total) : '', 'var(--mem)')}
+        ${ring(c.disk, 'Disk', d0 ? bytes(d0.used) + '/' + bytes(d0.total) : '', 'var(--disk)')}
       </div>${disks}
       <div class="stats">
-        ${stat('⬇ Download', bps(c.rx))}${stat('⬆ Upload', bps(c.tx))}${stat('Load 1/5/15', load, loadCls)}
-        ${stat('Uptime', uptime(c.uptime))}${stat('Suhu', c.temp != null ? c.temp + '°C' : '-', pctCls(c.temp, 65, 75))}${stat('Proses / TCP', `${c.procs ?? '-'} <small>/ ${c.tcp ?? '-'}</small>`)}
+        ${stat('⬇ RX', bps(c.rx), 'rx')}${stat('⬆ TX', bps(c.tx), 'tx')}${stat('Load', load, loadCls)}
+        ${stat('Disk R/W', c.disk_r != null ? `${bytes(c.disk_r)}<small>/${bytes(c.disk_w)}</small>` : '-')}${stat('Suhu', c.temp != null ? c.temp + '°C' : '-', pctCls(c.temp, 65, 75))}${stat('Swap', c.swap_total ? (c.swap ?? 0) + '%' : '-', pctCls(c.swap, 50, 80))}
+        ${stat('Uptime', uptime(c.uptime))}${stat('Proses', c.procs ?? '-')}${stat('TCP conn', c.tcp ?? '-')}
       </div>
-      ${svc}${spark(c.spark)}${issues(c)}
+      ${svc}${spark(c.spark, 'var(--cpu)')}${issues(c)}
       ${foot(esc([c.os, c.kernel].filter(Boolean).join(' · ') || c.hostname || ''), c.last_seen)}
     </${tag}>`;
   }
@@ -80,24 +94,22 @@ const NM = (() => {
   function mikrotikCard(c, href) {
     const tag = href ? 'a' : 'div';
     const w = c.wan;
+    const sub = `<span class="tag">MIKROTIK</span> ${esc(c.branch || '')}${c.identity ? ' · ' + esc(c.identity) : ''}${c.host ? ' · <span class="mono">' + esc(c.host) + '</span>' : ''}`;
     return `<${tag} class="card ${c.status}" ${href ? `href="${href}"` : ''}>
-      <div class="head"><div style="flex:1;min-width:0"><div class="title">📶 ${esc(c.name)}</div>
-        <div class="sub"><span class="tag">MikroTik</span> ${esc(c.branch || '')} ${c.identity ? '· ' + esc(c.identity) : ''} ${c.host ? '· <span class="mono">' + esc(c.host) + '</span>' : ''}</div></div>
-        <span class="badge ${c.status}">${STATUS[c.status] || c.status}</span></div>
-      <div class="meters">
-        ${meter('CPU', c.cpu, c.cpu == null ? '-' : `${c.cpu}%${c.cpu_count ? ' · ' + c.cpu_count + ' core' : ''}`)}
-        ${meter('RAM', c.mem, c.mem == null ? '-' : `${c.mem}% · ${bytes(c.mem_used)}/${bytes(c.mem_total)}`)}
-        ${meter('HDD', c.hdd)}
+      ${head(c, 'router', sub)}
+      <div class="rings">
+        ${ring(c.cpu, 'CPU', c.cpu_count ? c.cpu_count + ' core' : '', 'var(--cpu)')}
+        ${ring(c.mem, 'RAM', c.mem_total ? bytes(c.mem_used) + '/' + bytes(c.mem_total) : '', 'var(--mem)')}
+        ${ring(c.hdd, 'HDD', '', 'var(--disk)')}
       </div>
       <div class="stats">
         ${stat('WAN ' + (w ? esc(w.name) : ''), w ? (w.running ? '● UP' : '✖ DOWN') : '-', w ? (w.running ? 'good' : 'bad') : '')}
-        ${stat('⬇ Download', bps(w && w.rx_bps))}${stat('⬆ Upload', bps(w && w.tx_bps))}
+        ${stat('⬇ RX', bps(w && w.rx_bps), 'rx')}${stat('⬆ TX', bps(w && w.tx_bps), 'tx')}
         ${stat('PPP aktif', c.ppp ?? '-')}${stat('Hotspot', c.hotspot ?? '-')}${stat('DHCP lease', c.dhcp ?? '-')}
-        ${stat('Uptime', uptime(c.uptime))}${stat('Suhu / Volt', `${c.temp != null ? c.temp + '°C' : '-'} <small>${c.voltage != null ? c.voltage + 'V' : ''}</small>`, pctCls(c.temp, 65, 75))}
-        ${stat('Interface / API', `${c.if_total ? c.if_up + '/' + c.if_total + ' up' : '-'} <small>${c.latency != null ? c.latency + 'ms' : ''}</small>`)}
+        ${stat('Latency', c.latency != null ? c.latency + ' ms' : '-', pctCls(c.latency, 150, 500))}${stat('Suhu / Volt', `${c.temp != null ? c.temp + '°' : '-'} <small>${c.voltage != null ? c.voltage + 'V' : ''}</small>`, pctCls(c.temp, 65, 75))}${stat('Interface', c.if_total ? `${c.if_up}<small>/${c.if_total} up</small>` : '-')}
       </div>
-      ${spark(c.spark, 'var(--tx)')}${issues(c)}
-      ${foot(esc([c.board, c.version ? 'ROS ' + c.version : ''].filter(Boolean).join(' · ')), c.last_seen)}
+      ${spark(c.spark, 'var(--mem)')}${issues(c)}
+      ${foot(esc([c.board, c.version ? 'ROS ' + c.version : '', c.uptime != null ? 'up ' + uptime(c.uptime) : ''].filter(Boolean).join(' · ')), c.last_seen)}
     </${tag}>`;
   }
 
@@ -107,79 +119,183 @@ const NM = (() => {
     const down = list.filter((s) => s.state !== 'active');
     return down.length ? `<span style="color:var(--bad)">✖ ${down.map((s) => esc(s.name)).join(', ')}</span>` : `<span style="color:var(--ok)">✔ ${list.length} service</span>`;
   };
-  function table(servers, mikrotiks) {
+  function table(servers, mikrotiks, hrefFn) {
+    const nm = (c) => hrefFn ? `<a href="${hrefFn(c)}"><b>${esc(c.name)}</b></a>` : `<b>${esc(c.name)}</b>`;
     const rows = [
-      ...servers.map((c) => `<tr class="${c.status}"><td><span class="badge ${c.status}">${STATUS[c.status]}</span></td><td><b>${esc(c.name)}</b></td><td>${c.type === 'vps' ? 'VPS' : 'Server Lokal'}</td><td>${esc(c.location || '')}</td>
-        <td>${mini(c.cpu)}</td><td>${mini(c.mem)}</td><td>${mini(c.disk)}</td><td class="num">${c.load ? c.load[0] : '-'}</td><td class="num">${c.temp != null ? c.temp + '°' : '-'}</td>
+      ...servers.map((c) => `<tr class="${c.status}"><td><span class="badge ${c.status}">${STATUS[c.status]}</span></td><td>${nm(c)}</td><td>${c.type === 'vps' ? 'VPS' : 'Server Lokal'}</td><td>${esc(c.location || '')}</td>
+        <td>${mini(c.cpu)}</td><td>${mini(c.mem)}</td><td>${mini(c.disk)}</td><td class="num">${c.load ? Number(c.load[0]).toFixed(2) : '-'}</td><td class="num">${c.temp != null ? c.temp + '°' : '-'}</td>
         <td class="num">${bps(c.rx)}</td><td class="num">${bps(c.tx)}</td><td class="num">${uptime(c.uptime)}</td><td>${svcInfo(c.services)}</td><td class="muted">${ago(c.last_seen)}</td></tr>`),
-      ...mikrotiks.map((c) => `<tr class="${c.status}"><td><span class="badge ${c.status}">${STATUS[c.status]}</span></td><td><b>${esc(c.name)}</b></td><td>MikroTik</td><td>${esc(c.branch || '')}</td>
-        <td>${mini(c.cpu)}</td><td>${mini(c.mem)}</td><td>${mini(c.hdd)}</td><td class="num">${c.wan ? (c.wan.running ? '<span style="color:var(--ok)">UP</span>' : '<span style="color:var(--bad)">DOWN</span>') : '-'}</td><td class="num">${c.temp != null ? c.temp + '°' : '-'}</td>
-        <td class="num">${bps(c.wan && c.wan.rx_bps)}</td><td class="num">${bps(c.wan && c.wan.tx_bps)}</td><td class="num">${uptime(c.uptime)}</td><td>PPP ${c.ppp ?? '-'} · DHCP ${c.dhcp ?? '-'}</td><td class="muted">${ago(c.last_seen)}</td></tr>`),
+      ...mikrotiks.map((c) => `<tr class="${c.status}"><td><span class="badge ${c.status}">${STATUS[c.status]}</span></td><td>${nm(c)}</td><td>MikroTik</td><td>${esc(c.branch || '')}</td>
+        <td>${mini(c.cpu)}</td><td>${mini(c.mem)}</td><td>${mini(c.hdd)}</td><td class="num">${c.wan ? (c.wan.running ? '<span style="color:var(--ok)">WAN UP</span>' : '<span style="color:var(--bad)">WAN DOWN</span>') : '-'}</td><td class="num">${c.temp != null ? c.temp + '°' : '-'}</td>
+        <td class="num">${bps(c.wan && c.wan.rx_bps)}</td><td class="num">${bps(c.wan && c.wan.tx_bps)}</td><td class="num">${uptime(c.uptime)}</td><td>PPP ${c.ppp ?? '-'} · DHCP ${c.dhcp ?? '-'} · ${c.latency ?? '-'}ms</td><td class="muted">${ago(c.last_seen)}</td></tr>`),
     ];
-    return `<div class="panel table-wrap" style="padding:6px 8px"><table class="dense"><thead><tr><th>Status</th><th>Nama</th><th>Jenis</th><th>Lokasi</th><th>CPU</th><th>RAM</th><th>Disk</th><th>Load/WAN</th><th>Suhu</th><th>⬇ RX</th><th>⬆ TX</th><th>Uptime</th><th>Service / Info</th><th>Update</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+    return `<div class="panel table-wrap" style="padding:6px 10px"><table class="dense"><thead><tr><th>Status</th><th>Nama</th><th>Jenis</th><th>Lokasi</th><th>CPU</th><th>RAM</th><th>Disk</th><th>Load / WAN</th><th>Suhu</th><th>⬇ RX</th><th>⬆ TX</th><th>Uptime</th><th>Service / Info</th><th>Update</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
   }
 
-  function healthbar(s) {
-    if (!s.total) return '';
-    const seg = (n, c) => (n ? `<i style="width:${(n / s.total) * 100}%;background:var(${c})"></i>` : '');
-    return `<div class="healthbar" title="Online ${s.online} · Peringatan ${s.warning} · Offline ${s.offline}">${seg(s.online, '--ok')}${seg(s.warning, '--warn')}${seg(s.offline, '--bad')}${seg(s.pending, '--idle')}</div>`;
+  /* ---------------- KPI ---------------- */
+  function kpi(label, value, ic, cls = '', sub = '', pct = null) {
+    return `<div class="kpi ${cls}"><div class="k">${label}</div><div class="kpi-ic">${icon(ic, 18)}</div><div class="v">${value}</div>${sub ? `<div class="s">${sub}</div>` : ''}<div class="line"><i style="width:${pct == null ? 100 : Math.max(2, Math.min(100, pct))}%"></i></div></div>`;
+  }
+  function kpis(o) {
+    const s = o.summary, t = s.total || 1;
+    return kpi('Total Perangkat', s.total, 'layout-grid', 'info', `${o.servers.length} server · ${o.mikrotiks.length} MikroTik`)
+      + kpi('Online', s.online, 'circle-check', 'ok', `${s.pending} menunggu data`, (s.online / t) * 100)
+      + kpi('Peringatan', s.warning, 'triangle-alert', s.warning ? 'warn' : '', 'melewati ambang batas', (s.warning / t) * 100)
+      + kpi('Offline', s.offline, 'circle-x', s.offline ? 'bad' : '', 'tidak dapat dihubungi', (s.offline / t) * 100)
+      + kpi('Avg Latency', s.avg_latency != null ? s.avg_latency + '<small>ms</small>' : '-', 'zap', 'lat', 'API MikroTik', s.avg_latency != null ? Math.min(100, s.avg_latency / 3) : 0)
+      + kpi('Trafik WAN', `<span style="font-size:20px">⬇ ${bps(s.wan_rx)}</span>`, 'activity', 'info', `⬆ ${bps(s.wan_tx)} · total semua cabang`);
   }
 
-  /* Tema light/dark: tersimpan di localStorage, default ikut sistem */
+  /* ---------------- Chart.js ---------------- */
+  const charts = new Set();
+  function baseOpts(yFmt, max) {
+    const grid = css('--grid'), axis = css('--axis');
+    return {
+      responsive: true, maintainAspectRatio: false, animation: { duration: 300 },
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: { backgroundColor: css('--panel2'), titleColor: css('--text'), bodyColor: css('--text'), borderColor: css('--line2'), borderWidth: 1, padding: 10,
+          callbacks: { label: (c) => ` ${c.dataset.label}: ${c.parsed.y == null ? '-' : yFmt(c.parsed.y)}` } },
+      },
+      scales: {
+        x: { grid: { color: grid, drawTicks: false }, border: { display: false }, ticks: { color: axis, maxTicksLimit: 8, maxRotation: 0, font: { size: 10.5 }, padding: 6 } },
+        y: { min: 0, max, grid: { color: grid, drawTicks: false }, border: { display: false }, ticks: { color: axis, maxTicksLimit: 5, font: { size: 10.5 }, padding: 8, callback: (v) => yFmt(v) } },
+      },
+      elements: { point: { radius: 0, hoverRadius: 4 }, line: { tension: 0.35, borderWidth: 1.8 } },
+    };
+  }
+  function grad(ctx, color) {
+    const g = ctx.createLinearGradient(0, 0, 0, ctx.canvas.clientHeight || 200);
+    g.addColorStop(0, color + '55'); g.addColorStop(1, color + '00');
+    return g;
+  }
+  const resolve = (c) => (c.startsWith('var(') ? css(c.slice(4, -1)) : c);
+  /** area(canvas, ts[], [{label,color,data}], {fmt,max,dates}) */
+  function area(canvas, ts, sets, o = {}) {
+    if (!window.Chart) return null;
+    const span = ts.length > 1 ? ts[ts.length - 1] - ts[0] : 0;
+    const labels = ts.map((t) => hm(t, o.dates ?? span > 86400 * 1.5));
+    const ctx = canvas.getContext('2d');
+    const old = Chart.getChart(canvas); if (old) old.destroy();
+    const ch = new Chart(ctx, {
+      type: 'line',
+      data: { labels, datasets: sets.map((s) => { const col = resolve(s.color); return { label: s.label, data: s.data, borderColor: col, backgroundColor: grad(ctx, col), fill: s.fill ?? true, spanGaps: true }; }) },
+      options: baseOpts(o.fmt || ((v) => v), o.max),
+    });
+    ch._nm = { ts, sets, o, kind: 'area' }; charts.add(ch);
+    return ch;
+  }
+  /** gauge(canvas, pct, color, semi) */
+  function gauge(canvas, p, color, semi = false) {
+    if (!window.Chart) return null;
+    const old = Chart.getChart(canvas); if (old) old.destroy();
+    const v = Math.max(0, Math.min(100, p ?? 0));
+    const ch = new Chart(canvas.getContext('2d'), {
+      type: 'doughnut',
+      data: { datasets: [{ data: [v, 100 - v], backgroundColor: [resolve(lvlColor(p, color)), css('--panel2')], borderWidth: 0, borderRadius: v > 0 && v < 100 ? 8 : 0 }] },
+      options: { responsive: true, maintainAspectRatio: false, cutout: semi ? '78%' : '80%', rotation: semi ? -90 : -135, circumference: semi ? 180 : 270, animation: { duration: 500 }, plugins: { legend: { display: false }, tooltip: { enabled: false } } },
+    });
+    ch._nm = { p, color, semi, kind: 'gauge' }; charts.add(ch);
+    return ch;
+  }
+  // gambar ulang semua grafik saat tema berubah
+  window.addEventListener('nm-theme', () => {
+    for (const ch of [...charts]) {
+      if (!ch.canvas || !ch.canvas.isConnected) { charts.delete(ch); continue; }
+      const m = ch._nm; charts.delete(ch);
+      if (m.kind === 'area') area(ch.canvas, m.ts, m.sets, m.o); else gauge(ch.canvas, m.p, m.color, m.semi);
+    }
+  });
+
+  /* ---------------- Ringkasan status per kelompok ---------------- */
+  function breakdown(b) {
+    const names = { local: ['Server Lokal', 'server'], vps: ['VPS', 'cloud'], mikrotik: ['MikroTik Cabang', 'router'] };
+    return Object.entries(b).map(([k, v]) => {
+      const t = v.total || 1, seg = (n, c) => (n ? `<i style="width:${(n / t) * 100}%;background:var(${c})" title="${n}"></i>` : '');
+      return `<div class="sbar"><span>${icon(names[k][1], 14)} ${names[k][0]}</span><div class="bar">${seg(v.online, '--ok')}${seg(v.warning, '--warn')}${seg(v.offline, '--bad')}${seg(v.pending, '--idle')}</div><span class="n">${v.total}</span></div>`;
+    }).join('') + `<div class="legend" style="justify-content:flex-start;margin-top:14px"><span><i style="background:var(--ok)"></i>Online</span><span><i style="background:var(--warn)"></i>Peringatan</span><span><i style="background:var(--bad)"></i>Offline</span><span><i style="background:var(--idle)"></i>Menunggu</span></div>`;
+  }
+  function problems(list) {
+    if (!list.length) return `<div class="empty" style="padding:30px">${icon('circle-check', 22)}<div style="margin-top:6px">Tidak ada masalah aktif</div></div>`;
+    return `<ul class="plist">${list.map((p) => `<li><span class="sev ${p.status}">${p.status === 'offline' ? 'Down' : 'Warn'}</span><div><div class="nm">${esc(p.name)} <span class="g">${esc(p.group || '')}</span></div><div class="g">${esc(p.msg)}</div></div></li>`).join('')}</ul>`;
+  }
+  function events(list) {
+    return list.map((e) => `<li><span class="t">${new Date(e.created_at).toLocaleString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</span><span class="lv ${e.level}">${e.level.toUpperCase()}</span><span><b>${esc(e.subject)}</b> — ${esc(e.message)}</span></li>`).join('');
+  }
+
+  /**
+   * Render overview lengkap ke elemen yang punya data-nm="..." di dalam root.
+   * opts: { href: (card) => url|null, view: 'card'|'table', filter: 'all'|'problem' }
+   */
+  function dashboard(root, d, opts = {}) {
+    const $ = (k) => root.querySelector(`[data-nm="${k}"]`);
+    const s = d.summary;
+    if ($('kpis')) $('kpis').innerHTML = kpis(d);
+    if ($('avail')) {
+      const cv = $('avail').querySelector('canvas');
+      gauge(cv, s.availability, 'var(--ok)', true);
+      $('avail').querySelector('.gv').innerHTML = `<div><b>${s.availability == null ? '–' : s.availability + '%'}</b><span>${s.up} / ${s.monitored} online</span></div>`;
+    }
+    if ($('breakdown')) $('breakdown').innerHTML = breakdown(d.breakdown);
+    if ($('problems')) $('problems').innerHTML = problems(d.problems || []);
+    if ($('problems-count')) $('problems-count').textContent = (d.problems || []).length;
+    if (d.trend && $('trend-traffic')) {
+      const t = d.trend.mikrotik;
+      area($('trend-traffic'), t.map((r) => r[0]), [{ label: 'Download (RX)', color: 'var(--rx)', data: t.map((r) => r[2]) }, { label: 'Upload (TX)', color: 'var(--tx)', data: t.map((r) => r[3]) }], { fmt: bps });
+    }
+    if (d.trend && $('trend-cpu')) {
+      const a = d.trend.server, b = d.trend.mikrotik;
+      const ts = [...new Set([...a.map((r) => r[0]), ...b.map((r) => r[0])])].sort((x, y) => x - y);
+      const pick = (arr, i) => { const m = new Map(arr.map((r) => [r[0], r[i]])); return ts.map((t) => m.get(t) ?? null); };
+      area($('trend-cpu'), ts, [{ label: 'CPU Server', color: 'var(--cpu)', data: pick(a, 1) }, { label: 'CPU MikroTik', color: 'var(--mem)', data: pick(b, 1) }, { label: 'Latency (ms)', color: 'var(--lat)', data: pick(b, 4), fill: false }], { fmt: (v) => Math.round(v) });
+    }
+    if ($('events')) {
+      const ev = d.events || [];
+      $('events').innerHTML = ev.length ? `<ul class="events">${events(ev)}</ul>` : '<div class="muted">Belum ada kejadian.</div>';
+    }
+    if ($('devices')) {
+      const rank = { offline: 0, warning: 1, pending: 2, online: 3, disabled: 4 };
+      const sort = (a) => [...a].sort((x, y) => rank[x.status] - rank[y.status] || x.name.localeCompare(y.name));
+      const keep = (a) => (opts.filter === 'problem' ? a.filter((x) => x.status === 'offline' || x.status === 'warning') : a);
+      const local = keep(sort(d.servers.filter((x) => x.type !== 'vps'))), vps = keep(sort(d.servers.filter((x) => x.type === 'vps'))), mt = keep(sort(d.mikrotiks));
+      const href = opts.href || (() => null);
+      const sec = (ic, title, items, fn) => items.length ? `<div class="section-title"><span class="bar-l"></span>${icon(ic, 17)} ${title} <span class="count">${items.length} perangkat</span></div><div class="grid">${items.map((c) => fn(c, href(c))).join('')}</div>` : '';
+      let html;
+      if (!s.total) html = `<div class="empty-big">${icon('monitor', 28)}<div style="margin-top:8px">Belum ada perangkat yang ditampilkan.</div><div class="small">${opts.emptyHint || ''}</div></div>`;
+      else if (!local.length && !vps.length && !mt.length) html = `<div class="empty-big">${icon('circle-check', 28)}<div style="margin-top:8px">Tidak ada perangkat bermasalah.</div></div>`;
+      else if (opts.view === 'table') html = `<div style="margin-top:20px">${table([...local, ...vps], mt, opts.href)}</div>`;
+      else html = sec('server', 'Server Lokal', local, serverCard) + sec('cloud', 'VPS', vps, serverCard) + sec('router', 'MikroTik Cabang', mt, mikrotikCard);
+      $('devices').innerHTML = html;
+    }
+  }
+
+  /* ---------------- Tema ---------------- */
   function setTheme(t) {
     document.documentElement.dataset.theme = t;
     localStorage.setItem('nm-theme', t);
-    document.querySelectorAll('[data-theme-btn]').forEach((b) => (b.textContent = t === 'light' ? '🌙 Dark' : '☀️ Light'));
+    themeButtons();
     window.dispatchEvent(new Event('nm-theme'));
   }
   function themeButtons() {
     const cur = document.documentElement.dataset.theme || 'dark';
     document.querySelectorAll('[data-theme-btn]').forEach((b) => {
-      b.textContent = cur === 'light' ? '🌙 Dark' : '☀️ Light';
+      b.innerHTML = cur === 'light' ? `${icon('moon', 15)}<span>Dark</span>` : `${icon('sun', 15)}<span>Light</span>`;
       b.onclick = (e) => { e.preventDefault(); setTheme((document.documentElement.dataset.theme || 'dark') === 'light' ? 'dark' : 'light'); };
     });
   }
   document.addEventListener('DOMContentLoaded', themeButtons);
 
-  function summary(s) {
-    return `<div class="sum"><div class="k">Total</div><div class="v">${s.total}</div></div>
-      <div class="sum ok"><div class="k">Online</div><div class="v">${s.online}</div></div>
-      <div class="sum warn"><div class="k">Peringatan</div><div class="v">${s.warning}</div></div>
-      <div class="sum bad"><div class="k">Offline</div><div class="v">${s.offline}</div></div>
-      <div class="sum idle"><div class="k">Menunggu</div><div class="v">${s.pending}</div></div>`;
-  }
-
-  /* Grafik garis SVG sederhana. series: [{name,color,values:[...]}], ts: [unix...] */
-  function lineChart(el, ts, series, { max = null, fmt = (v) => v } = {}) {
-    const W = el.clientWidth || 600, H = 220, pl = 58, pr = 10, pt = 10, pb = 24;
-    const all = series.flatMap((s) => s.values).filter((v) => v != null);
-    if (ts.length < 2 || !all.length) { el.innerHTML = '<div class="empty">Belum ada data riwayat</div>'; return; }
-    const ymax = max ?? Math.max(1, ...all) * 1.1;
-    const t0 = ts[0], t1 = ts[ts.length - 1] || t0 + 1;
-    const X = (t) => pl + ((t - t0) / (t1 - t0 || 1)) * (W - pl - pr);
-    const Y = (v) => pt + (1 - v / ymax) * (H - pt - pb);
-    let g = '';
-    for (let i = 0; i <= 4; i++) {
-      const v = (ymax / 4) * i, y = Y(v);
-      g += `<line x1="${pl}" x2="${W - pr}" y1="${y}" y2="${y}" style="stroke:var(--grid)"/><text x="${pl - 6}" y="${y + 4}" style="fill:var(--axis)" font-size="11" text-anchor="end">${fmt(v)}</text>`;
-    }
-    for (let i = 0; i <= 5; i++) {
-      const t = t0 + ((t1 - t0) / 5) * i, d = new Date(t * 1000);
-      const lbl = (t1 - t0 > 86400 ? d.getDate() + '/' + (d.getMonth() + 1) + ' ' : '') + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
-      g += `<text x="${X(t)}" y="${H - 6}" style="fill:var(--axis)" font-size="11" text-anchor="${i === 0 ? 'start' : i === 5 ? 'end' : 'middle'}">${lbl}</text>`;
-    }
-    for (const s of series) {
-      let d = '', on = false;
-      s.values.forEach((v, i) => { if (v == null) { on = false; return; } d += (on ? 'L' : 'M') + X(ts[i]).toFixed(1) + ',' + Y(v).toFixed(1); on = true; });
-      g += `<path d="${d}" fill="none" style="stroke:${s.color}" stroke-width="1.8"/>`;
-    }
-    el.innerHTML = `<div class="legend">${series.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('')}</div><svg class="chart" viewBox="0 0 ${W} ${H}">${g}</svg>`;
-  }
-
   function clock(el) {
-    const tick = () => { el.textContent = new Date().toLocaleString('id-ID', { weekday: 'long', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }); };
+    const tick = () => { el.textContent = new Date().toLocaleString('id-ID', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }); };
     tick(); setInterval(tick, 1000);
   }
+  /* progress bar hitung mundur refresh */
+  function countdown(bar, label, sec) {
+    let left = sec;
+    const tick = () => { left = left <= 0 ? sec : left - 1; if (bar) bar.style.width = ((sec - left) / sec) * 100 + '%'; if (label) label.textContent = left + ' dtk'; };
+    return { reset: () => { left = sec; tick(); }, start: () => setInterval(tick, 1000) };
+  }
 
-  return { esc, bytes, bps, uptime, ago, serverCard, mikrotikCard, table, summary, healthbar, lineChart, clock, STATUS, meter, setTheme };
+  return { esc, bytes, bps, uptime, ago, hm, icon, css, serverCard, mikrotikCard, table, kpis, dashboard, area, gauge, ring, clock, countdown, STATUS, meter, setTheme };
 })();

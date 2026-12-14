@@ -1,48 +1,52 @@
 @extends('layouts.admin')
 @section('title', 'Dashboard')
 @section('content')
+<div id="root">
 <div class="pagehead">
-  <h1>Dashboard</h1><div class="spacer"></div>
-  <span class="muted small">Auto-refresh 15 dtk</span>
-  <a class="btn sm" href="{{ route('admin.servers.create') }}">+ Server</a>
-  <a class="btn sm" href="{{ route('admin.mikrotiks.create') }}">+ MikroTik</a>
+  <div>
+    <div class="eyebrow">Network Operations Center</div>
+    <h1>Dashboard</h1>
+    <div class="lead">Server lokal, VPS &amp; MikroTik cabang · refresh berikutnya <b id="next">-</b></div>
+    <div class="uline"></div>
+  </div>
+  <div class="spacer"></div>
+  <div class="seg" id="view"><button data-v="card" class="on"><x-icon name="layout-grid" size="14" />Kartu</button><button data-v="table"><x-icon name="list" size="14" />Tabel</button></div>
+  <a class="btn" href="{{ route('admin.mikrotiks.create') }}"><x-icon name="plus" size="15" />MikroTik</a>
+  <a class="btn primary" href="{{ route('admin.servers.create') }}"><x-icon name="plus" size="15" />Server</a>
 </div>
+<div class="progress"><i id="pbar"></i></div>
 
 @unless ($schedulerOk)
   <div class="alert warn">
-    Scheduler belum berjalan{{ $lastPoll ? ' (terakhir '.\Carbon\Carbon::createFromTimestamp($lastPoll)->diffForHumans().')' : '' }}, sehingga MikroTik tidak dipolling & alert offline tidak terkirim.
+    Scheduler belum berjalan{{ $lastPoll ? ' (terakhir '.\Carbon\Carbon::createFromTimestamp($lastPoll)->diffForHumans().')' : '' }}, sehingga MikroTik tidak dipolling &amp; alert offline tidak terkirim.
     Tambahkan cron: <code class="mono">* * * * * cd {{ base_path() }} &amp;&amp; php artisan schedule:run &gt;&gt; /dev/null 2&gt;&amp;1</code>
   </div>
 @endunless
 
-<div class="summary" id="summary"></div>
-<div class="section-title">🖥️ Server Ubuntu (Lokal &amp; VPS) <span class="count" id="c-srv"></span></div>
-<div class="grid" id="servers"></div>
-<div class="section-title">📶 MikroTik Cabang <span class="count" id="c-mt"></span></div>
-<div class="grid" id="mikrotiks"></div>
+@include('partials.overview')
 
-<div class="section-title">🔔 Kejadian Terbaru <a class="small" href="{{ route('admin.events') }}" style="font-weight:400">lihat semua →</a></div>
-<div class="panel">
-  @forelse ($events as $e)
-    @if ($loop->first)<ul class="events">@endif
-    <li><span class="t">{{ $e->created_at->format('d M H:i') }}</span><span class="lv {{ $e->level }}">{{ strtoupper($e->level) }}</span><span><b>{{ $e->subject }}</b> — {{ $e->message }}</span></li>
-    @if ($loop->last)</ul>@endif
-  @empty
-    <div class="muted">Belum ada kejadian.</div>
-  @endforelse
+<div data-nm="devices"></div>
+
+<div class="section-title"><span class="bar-l"></span><x-icon name="bell" size="17" /> Kejadian Terbaru <a class="small" href="{{ route('admin.events') }}" style="font-weight:500;margin-left:auto">lihat semua →</a></div>
+<div class="panel" data-nm="events"></div>
 </div>
 @endsection
 @push('scripts')
 <script>
 const srvUrl = @json(url('admin/servers')), mtUrl = @json(url('admin/mikrotiks'));
-function render(d) {
-  document.getElementById('summary').innerHTML = NM.summary(d.summary);
-  document.getElementById('servers').innerHTML = d.servers.length ? d.servers.map((c) => NM.serverCard(c, srvUrl + '/' + c.id)).join('') : `<div class="empty">Belum ada server. <a href="${srvUrl}/create">Tambah server</a></div>`;
-  document.getElementById('mikrotiks').innerHTML = d.mikrotiks.length ? d.mikrotiks.map((c) => NM.mikrotikCard(c, mtUrl + '/' + c.id)).join('') : `<div class="empty">Belum ada MikroTik. <a href="${mtUrl}/create">Tambah MikroTik</a></div>`;
-  document.getElementById('c-srv').textContent = d.servers.length + ' server';
-  document.getElementById('c-mt').textContent = d.mikrotiks.length + ' router';
+let view = localStorage.getItem('nm-view-admin') || 'card', last = null;
+const seg = (v) => document.querySelectorAll('#view button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
+document.querySelectorAll('#view button').forEach((b) => b.onclick = () => { view = b.dataset.v; localStorage.setItem('nm-view-admin', view); seg(view); draw(); });
+seg(view);
+const cd = NM.countdown(document.getElementById('pbar'), document.getElementById('next'), 15);
+function draw() {
+  NM.dashboard(document.getElementById('root'), last, { view, href: (c) => (c.kind === 'server' ? srvUrl : mtUrl) + '/' + c.id,
+    emptyHint: 'Mulai dengan menambahkan Server atau MikroTik lewat tombol di kanan atas.' });
 }
-render(@json($overview));
-setInterval(async () => { try { render(await (await fetch(@json(route('admin.status', absolute: false)), { headers: { Accept: 'application/json' } })).json()); } catch (e) {} }, 15000);
+async function load() {
+  try { last = await (await fetch(@json(route('admin.status', absolute: false)), { headers: { Accept: 'application/json' } })).json(); draw(); } catch (e) { console.error(e); }
+  cd.reset();
+}
+load(); cd.start(); setInterval(load, 15000);
 </script>
 @endpush
