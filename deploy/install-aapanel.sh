@@ -24,8 +24,10 @@ echo "[*] PHP: $PHP ($("$PHP" -r 'echo PHP_VERSION;'))"
 
 # ---- Cek ekstensi & fungsi yang sering dimatikan aaPanel ----
 MISSING=""
+# Ambil daftar modul sekali saja (pipe + grep -q + pipefail bisa gagal acak karena SIGPIPE)
+MODS="$("$PHP" -m 2>/dev/null | tr 'A-Z' 'a-z' || true)"
 for ext in pdo_sqlite sqlite3 mbstring openssl tokenizer xml ctype fileinfo curl; do
-  "$PHP" -m | grep -qi "^$ext$" || MISSING="$MISSING $ext"
+  printf '%s\n' "$MODS" | grep -qx "$ext" || MISSING="$MISSING $ext"
 done
 DISABLED="$("$PHP" -r 'echo ini_get("disable_functions");')"
 BAD=""
