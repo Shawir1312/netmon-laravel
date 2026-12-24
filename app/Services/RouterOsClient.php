@@ -69,7 +69,14 @@ class RouterOsClient
      */
     public function ping(string $address, int $count = 3): array
     {
-        $rows = $this->print('/ping', ['=address='.$address, '=count='.$count, '=interval=0.3']);
+        $args = ['=address='.$address, '=count='.$count];
+        try {
+            $rows = $this->print('/ping', array_merge($args, ['=interval=200ms']));
+        } catch (RouterOsTrap $e) {
+            // izin kurang -> lempar lagi; format interval ditolak (RouterOS lama) -> ulang tanpa interval
+            if (stripos($e->getMessage(), 'permission') !== false) throw $e;
+            $rows = $this->print('/ping', $args);
+        }
         $last = [];
         $times = [];
         foreach ($rows as $r) {

@@ -147,8 +147,12 @@ const NM = (() => {
 
   /* ping ke internet dari perangkat itu sendiri */
   const pingCls = (p) => (!p || p.loss == null ? '' : p.loss >= 100 ? 'bad' : p.loss >= 20 || (p.avg ?? 0) >= 150 ? 'warn' : 'good');
-  const pingTxt = (p) => (!p ? '-' : p.loss >= 100 ? 'PUTUS' : p.avg != null ? `${Math.round(p.avg)} ms${p.loss ? `<small> ${Math.round(p.loss)}% loss</small>` : ''}` : p.error ? '<small>tanpa izin test</small>' : '-');
-  const pingStat = (c) => stat(`Ping ${c.ping && c.ping.target ? esc(c.ping.target) : 'internet'}`, pingTxt(c.ping), pingCls(c.ping));
+  const pingTxt = (p) => (!p ? '-' : p.error ? `<small>${/permission/i.test(p.error) ? 'butuh policy test' : 'gagal: ' + esc(p.error)}</small>` : p.loss >= 100 ? 'PUTUS' : p.avg != null ? `${Math.round(p.avg)} ms${p.loss ? `<small> ${Math.round(p.loss)}% loss</small>` : ''}` : '-');
+  const pingStat = (c) => {
+    let v = pingTxt(c.ping);
+    if (!c.ping && c.status !== 'pending') v = c.kind === 'server' ? '<small>update agent v1.3</small>' : '<small>menunggu poll</small>';
+    return stat(`Ping ${c.ping && c.ping.target ? esc(c.ping.target) : 'internet'}`, v, c.ping && c.ping.error ? 'warn' : pingCls(c.ping));
+  };
   const svcBad = (c) => (c.services || []).some((x) => x.state !== 'active');
   const svcCount = (c) => ((c.services || []).length ? `${c.services.filter((x) => x.state === 'active').length}<small>/${c.services.length} aktif</small>` : '-');
   function serverCard(c, href) {

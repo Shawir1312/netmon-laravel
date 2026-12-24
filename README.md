@@ -9,7 +9,7 @@ Aplikasi Laravel untuk memantau:
   kecepatan per user, terakhir keluar) dan **user Hotspot aktif** (IP, MAC, uptime, kecepatan, total byte) di halaman detail admin.
 - **Ping internet dari tiap perangkat**: MikroTik dan server lokal masing-masing melakukan ping ke alamat di Pengaturan
   (default 8.8.8.8), bukan dari VPS dashboard. User API MikroTik butuh policy `test`
-  (`/user group set monitor policy=read,api,test`). Dipolling dari dashboard lewat **RouterOS API** (8728 / API-SSL 8729), v6 & v7.
+  (`/user group set monitor policy=read,api,test`). Diagnosa: `php artisan netmon:ping-test`. Dipolling dari dashboard lewat **RouterOS API** (8728 / API-SSL 8729), v6 & v7.
 
 ## Menu
 
