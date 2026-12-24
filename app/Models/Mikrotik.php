@@ -22,6 +22,7 @@ class Mikrotik extends Model
             'last_poll'   => 'datetime',
             'last_data'   => 'array',
             'counters'    => 'array',
+            'sessions'    => 'array',
             'alert_state' => 'array',
         ];
     }

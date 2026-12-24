@@ -37,8 +37,11 @@ class AgentController extends Controller
             'disk_read' => 'nullable|numeric', 'disk_write' => 'nullable|numeric',
             'ips' => 'nullable|array|max:20', 'ips.*.if' => 'nullable|string|max:50', 'ips.*.addr' => 'nullable|string|max:64',
             'procs' => 'nullable|integer', 'tcp_conn' => 'nullable|integer', 'reboot_required' => 'nullable|boolean',
+            'hw' => 'nullable|array',
             'services' => 'nullable|array|max:100', 'services.*.name' => 'required|string|max:100', 'services.*.state' => 'required|string|max:30',
         ]);
+        $d['hw'] = self::hardware($d['hw'] ?? null);
+        if ($d['hw'] === null) unset($d['hw']);
         $d['ip'] = $request->ip();
 
         $server->forceFill(['last_seen' => now(), 'last_data' => $d])->save();
@@ -58,6 +61,32 @@ class AgentController extends Controller
             'interval' => (int) Setting::num('agent_interval'),
             'services' => $server->serviceList(),
         ]);
+    }
+
+    /** Ambil hanya field spesifikasi yang dikenal, dengan tipe & panjang yang aman. */
+    private static function hardware(mixed $hw): ?array
+    {
+        if (! is_array($hw)) return null;
+        $str = fn ($v, $n = 120) => is_scalar($v) && $v !== '' ? mb_substr((string) $v, 0, $n) : null;
+        $num = fn ($v) => is_numeric($v) ? $v + 0 : null;
+        $c = is_array($hw['cpu'] ?? null) ? $hw['cpu'] : [];
+        $m = is_array($hw['mem'] ?? null) ? $hw['mem'] : [];
+        $v = is_array($hw['virt'] ?? null) ? $hw['virt'] : [];
+        $blk = [];
+        foreach (array_slice(is_array($hw['blk'] ?? null) ? $hw['blk'] : [], 0, 16) as $b) {
+            if (! is_array($b) || ! $str($b['name'] ?? null, 40)) continue;
+            $blk[] = ['name' => $str($b['name'], 40), 'size' => $num($b['size'] ?? null), 'model' => $str($b['model'] ?? null, 80), 'type' => $str($b['type'] ?? null, 12)];
+        }
+        return [
+            'cpu' => [
+                'model' => $str($c['model'] ?? null), 'vendor' => $str($c['vendor'] ?? null, 40), 'arch' => $str($c['arch'] ?? null, 20),
+                'threads' => $num($c['threads'] ?? null), 'cores' => $num($c['cores'] ?? null), 'sockets' => $num($c['sockets'] ?? null),
+                'mhz' => $num($c['mhz'] ?? null), 'max_mhz' => $num($c['max_mhz'] ?? null), 'cache' => $str($c['cache'] ?? null, 30),
+            ],
+            'mem' => array_map($num, array_intersect_key($m, array_flip(['total', 'free', 'available', 'buffers', 'cached', 'shared', 'swap_total', 'swap_free']))),
+            'blk' => $blk,
+            'virt' => ['virtual' => isset($v['virtual']) ? (bool) $v['virtual'] : null, 'platform' => $str($v['platform'] ?? null, 120)],
+        ];
     }
 
     public function installScript(Request $request)

@@ -77,7 +77,7 @@ class MikrotikController extends Controller
     public function history(Request $request, Mikrotik $mikrotik)
     {
         $hours = min(168, max(0.25, (float) $request->query('hours', 6)));
-        return response()->json(['card' => Health::mikrotikCard($mikrotik), 'data' => $mikrotik->last_data, 'series' => MetricHistory::series('mikrotik', $mikrotik->id, $hours)]);
+        return response()->json(['card' => Health::mikrotikCard($mikrotik), 'data' => $mikrotik->last_data, 'series' => MetricHistory::series('mikrotik', $mikrotik->id, $hours), 'sessions' => $mikrotik->sessions]);
     }
 
     private function validated(Request $request, bool $creating): array

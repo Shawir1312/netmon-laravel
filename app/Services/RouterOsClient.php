@@ -88,7 +88,7 @@ class RouterOsClient
                     throw new RuntimeException($sentence[1] ?? 'Fatal error dari router');
                 case '!done':
                     if ($trap !== null) {
-                        throw new RuntimeException($trap);
+                        throw new RouterOsTrap($trap);
                     }
                     return ['replies' => $replies, 'done' => $attrs];
             }

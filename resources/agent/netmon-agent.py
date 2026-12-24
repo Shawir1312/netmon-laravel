@@ -15,7 +15,7 @@ import time
 import urllib.request
 import urllib.error
 
-AGENT_VERSION = "1.1.0"
+AGENT_VERSION = "1.2.0"
 CONF_FILE = os.environ.get("NETMON_CONF", "/etc/netmon-agent.conf")
 REAL_FS = {"ext2", "ext3", "ext4", "xfs", "btrfs", "zfs", "f2fs", "jfs", "reiserfs", "ntfs", "vfat", "exfat", "nfs", "nfs4", "cifs"}
 SKIP_IF = ("lo", "veth", "docker", "br-", "virbr", "vnet", "tun", "tap", "cali", "flannel", "cni", "kube")
@@ -142,6 +142,123 @@ def os_name():
     return platform.system()
 
 
+def meminfo_detail():
+    m = {}
+    for line in read("/proc/meminfo").splitlines():
+        try:
+            k, v = line.split(":", 1)
+            m[k] = int(v.split()[0]) * 1024
+        except ValueError:
+            pass
+    return {
+        "total": m.get("MemTotal", 0), "free": m.get("MemFree", 0),
+        "available": m.get("MemAvailable", 0), "buffers": m.get("Buffers", 0),
+        "cached": m.get("Cached", 0) + m.get("SReclaimable", 0), "shared": m.get("Shmem", 0),
+        "swap_total": m.get("SwapTotal", 0), "swap_free": m.get("SwapFree", 0),
+    }
+
+
+def cpu_info():
+    """Spesifikasi prosesor dari /proc/cpuinfo dan /sys (tanpa root)."""
+    info = {"model": None, "vendor": None, "threads": os.cpu_count() or 1, "cores": None,
+            "sockets": None, "mhz": None, "max_mhz": None, "cache": None, "arch": platform.machine(), "flags_virt": False}
+    phys, cores = set(), set()
+    cur_phys = "0"
+    for line in read("/proc/cpuinfo").splitlines():
+        if ":" not in line:
+            continue
+        k, v = [x.strip() for x in line.split(":", 1)]
+        if k == "model name" and not info["model"]:
+            info["model"] = v
+        elif k in ("Hardware", "Model") and not info["model"]:
+            info["model"] = v
+        elif k == "vendor_id" and not info["vendor"]:
+            info["vendor"] = v
+        elif k == "physical id":
+            cur_phys = v
+            phys.add(v)
+        elif k == "core id":
+            cores.add((cur_phys, v))
+        elif k == "cpu MHz" and info["mhz"] is None:
+            try:
+                info["mhz"] = round(float(v))
+            except ValueError:
+                pass
+        elif k == "cache size" and not info["cache"]:
+            info["cache"] = v
+        elif k == "flags" and " hypervisor" in " " + v:
+            info["flags_virt"] = True
+    info["sockets"] = len(phys) or 1
+    info["cores"] = len(cores) or info["threads"]
+    mx = read("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq").strip()
+    if mx.isdigit():
+        info["max_mhz"] = round(int(mx) / 1000)
+    if info["mhz"] is None:
+        cur = read("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq").strip()
+        if cur.isdigit():
+            info["mhz"] = round(int(cur) / 1000)
+    if not info["model"]:
+        info["model"] = platform.processor() or platform.machine()
+    return info
+
+
+def virtualization():
+    vendor = read("/sys/class/dmi/id/sys_vendor").strip()
+    product = read("/sys/class/dmi/id/product_name").strip()
+    known = ("KVM", "QEMU", "VMware", "VirtualBox", "Xen", "Microsoft", "Bochs", "OpenStack", "DigitalOcean",
+             "Google", "Amazon", "Hetzner", "Vultr", "Linode", "Proxmox", "innotek", "Parallels", "Alibaba", "Tencent")
+    text = (vendor + " " + product)
+    for k in known:
+        if k.lower() in text.lower():
+            return {"virtual": True, "platform": text.strip()}
+    if os.path.exists("/proc/vz") and not os.path.exists("/proc/bc"):
+        return {"virtual": True, "platform": "OpenVZ / Virtuozzo"}
+    if os.path.exists("/proc/xen"):
+        return {"virtual": True, "platform": "Xen"}
+    for line in read("/proc/cpuinfo").splitlines():
+        if line.startswith("flags") and " hypervisor" in line:
+            return {"virtual": True, "platform": text.strip() or "Virtual machine (hypervisor)"}
+    return {"virtual": False if text.strip() else None, "platform": text.strip() or None}
+
+
+def block_devices():
+    """Disk fisik / virtual: nama, ukuran, model, jenis (NVMe/SSD/HDD/Virtual)."""
+    out = []
+    base = "/sys/block"
+    if not os.path.isdir(base):
+        return out
+    for name in sorted(os.listdir(base)):
+        if name.startswith(("loop", "ram", "zram", "sr", "fd", "dm-", "md", "nbd")):
+            continue
+        size = read(os.path.join(base, name, "size")).strip()
+        if not size.isdigit() or int(size) * 512 < 512 * 1024 * 1024:  # lewati disk < 512 MB
+            continue
+        model = (read(os.path.join(base, name, "device/model")).strip()
+                 or read(os.path.join(base, name, "device/name")).strip())
+        vendor = read(os.path.join(base, name, "device/vendor")).strip()
+        if vendor.startswith("0x"):  # ID vendor PCI (mis. 0x1af4 = VirtIO), bukan nama
+            vendor = "VirtIO" if vendor == "0x1af4" else ""
+        if model.startswith("0x"):
+            model = ""
+        if not model and name.startswith(("vd", "xvd")):
+            model = "Block Device"
+        rot = read(os.path.join(base, name, "queue/rotational")).strip()
+        if name.startswith("nvme"):
+            kind = "NVMe"
+        elif name.startswith(("vd", "xvd")):
+            kind = "Virtual"
+        elif rot == "0":
+            kind = "SSD"
+        elif rot == "1":
+            kind = "HDD"
+        else:
+            kind = None
+        if model.upper().startswith(("QEMU", "VIRTUAL", "VBOX", "VMWARE")):
+            kind = "Virtual"
+        out.append({"name": name, "size": int(size) * 512, "model": (vendor + " " + model).strip() or None, "type": kind})
+    return out[:16]
+
+
 def cpu_model():
     for line in read("/proc/cpuinfo").splitlines():
         if line.startswith("model name"):
@@ -227,6 +344,7 @@ def main():
                 "procs": sum(1 for p in os.listdir("/proc") if p.isdigit()),
                 "tcp_conn": tcp_connections(),
                 "reboot_required": os.path.exists("/var/run/reboot-required"),
+                "hw": {"cpu": cpu_info(), "mem": meminfo_detail(), "blk": block_devices(), "virt": virtualization()},
                 "services": service_states(services),
             }
             reply = send(url, token, payload)

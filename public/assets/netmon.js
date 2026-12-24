@@ -66,13 +66,48 @@ const NM = (() => {
   const foot = (left, ts) => `<div class="foot"><span>${left}</span><span>${icon('refresh-cw', 11)} ${ago(ts)}</span></div>`;
   const head = (c, ic, sub) => `<div class="head"><div class="dev-ic">${icon(ic, 19)}</div><div style="flex:1;min-width:0"><div class="title">${esc(c.name)}</div><div class="sub">${sub}</div></div><span class="badge ${c.status}">${STATUS[c.status] || c.status}</span></div>`;
 
+  /* ---------------- Spesifikasi hardware server ---------------- */
+  const cpuName = (m) => String(m || '').replace(/\((R|TM|tm|r)\)/g, '').replace(/\bCPU\b/g, '').replace(/\s+Processor\b/g, '').replace(/\s*@\s*[\d.]+\s*GHz/i, '').replace(/\s{2,}/g, ' ').trim();
+  const ghz = (mhz) => (mhz ? (mhz / 1000).toFixed(2).replace(/0$/, '') + ' GHz' : '');
+  function cpuSpec(c) {
+    const h = (c.hw && c.hw.cpu) || {};
+    const t = h.threads || c.cores;
+    const virt = c.hw && c.hw.virt && c.hw.virt.virtual;
+    const topo = h.cores && t && h.cores !== t ? `${h.cores} core / ${t} thread` : t ? `${t} ${virt ? 'vCPU' : 'thread'}` : '';
+    return { name: cpuName(h.model || c.cpu_model) || '-', topo, freq: ghz(h.max_mhz || h.mhz), sockets: h.sockets, cache: h.cache, arch: h.arch, threads: t };
+  }
+  function diskSpec(c) {
+    const b = (c.hw && c.hw.blk) || [];
+    return b.map((x) => `${esc(x.name)} ${bytes(x.size)}${x.type ? ' ' + esc(x.type) : ''}`).join(', ');
+  }
+  function loadBars(c) {
+    if (!c.load) return '';
+    const t = cpuSpec(c).threads || 1;
+    return `<div class="loadbars">${['1m', '5m', '15m'].map((k, i) => {
+      const v = Number(c.load[i] ?? 0), p = Math.round((v / t) * 100);
+      return `<div class="lb"><span>${k}</span><b>${v.toFixed(2)}</b><div class="bar"><i class="${p >= 120 ? 'bad' : p >= 80 ? 'warn' : ''}" style="width:${Math.min(100, p)}%"></i></div><em>${p}%</em></div>`;
+    }).join('')}</div>`;
+  }
+  function specBlock(c) {
+    const p = cpuSpec(c), m = (c.hw && c.hw.mem) || null;
+    const ram = c.mem_total ? `${bytes(c.mem_total)}${m && m.available ? ` <small>· pakai ${bytes(c.mem_used)} · cache ${bytes((m.cached || 0) + (m.buffers || 0))} · bebas ${bytes(m.available)}</small>` : ` <small>· pakai ${bytes(c.mem_used)}</small>`}` : '-';
+    const virt = c.hw && c.hw.virt && c.hw.virt.virtual ? `<span class="tag">${esc(c.hw.virt.platform && c.hw.virt.platform.length < 28 ? c.hw.virt.platform : 'Virtual')}</span>` : '';
+    const disk = diskSpec(c) || ((c.disks || []).length ? c.disks.map((d) => `${bytes(d.total)} <small>(${esc(d.mount)})</small>`).join(', ') : '-');
+    return `<div class="spec">
+      <div><span>${icon('cpu', 13)} Prosesor</span><b title="${esc(p.name)}">${esc(p.name)}</b><small>${[p.topo, p.freq].filter(Boolean).join(' @ ')} ${virt}</small></div>
+      <div><span>${icon('memory-stick', 13)} RAM</span><b>${ram}</b></div>
+      <div><span>${icon('hard-drive', 13)} Disk</span><b title="${disk.replace(/<[^>]+>/g, '')}">${disk}</b></div>
+      <div><span>${icon('gauge', 13)} Load</span>${loadBars(c) || '<b>-</b>'}</div>
+    </div>`;
+  }
+
+  const svcBad = (c) => (c.services || []).some((x) => x.state !== 'active');
+  const svcCount = (c) => ((c.services || []).length ? `${c.services.filter((x) => x.state === 'active').length}<small>/${c.services.length} aktif</small>` : '-');
   function serverCard(c, href) {
     const tag = href ? 'a' : 'div';
     const svc = (c.services || []).length ? `<div class="svc">${c.services.map((s) => `<span class="${s.state === 'active' ? '' : 'down'}">${s.state === 'active' ? '●' : '✖'} ${esc(s.name)}</span>`).join('')}</div>` : '';
     const d0 = (c.disks || [])[0];
     const disks = (c.disks || []).length > 1 ? `<div class="disks">${c.disks.map((d) => meter(esc(d.mount), d.pct, `${d.pct ?? '-'}% · ${bytes(d.total)}`)).join('')}</div>` : '';
-    const load = c.load ? `${Number(c.load[0]).toFixed(2)} <small>${c.load.slice(1).map((x) => Number(x).toFixed(1)).join(' ')}</small>` : '-';
-    const loadCls = c.load && c.cores ? pctCls((c.load[0] / c.cores) * 100, 80, 120) : '';
     const sub = `<span class="tag">${c.type === 'vps' ? 'VPS' : 'LOKAL'}</span> ${esc(c.location || '')}${c.host ? ' · <span class="mono">' + esc(c.host) + '</span>' : ''}`;
     return `<${tag} class="card ${c.status}" ${href ? `href="${href}"` : ''}>
       ${head(c, c.type === 'vps' ? 'cloud' : 'server', sub)}
@@ -80,11 +115,11 @@ const NM = (() => {
         ${ring(c.cpu, 'CPU', c.cores ? c.cores + ' core' : '', 'var(--cpu)')}
         ${ring(c.mem, 'RAM', c.mem_total ? bytes(c.mem_used) + '/' + bytes(c.mem_total) : '', 'var(--mem)')}
         ${ring(c.disk, 'Disk', d0 ? bytes(d0.used) + '/' + bytes(d0.total) : '', 'var(--disk)')}
-      </div>${disks}
+      </div>${specBlock(c)}${disks}
       <div class="stats">
-        ${stat('⬇ RX', bps(c.rx), 'rx')}${stat('⬆ TX', bps(c.tx), 'tx')}${stat('Load', load, loadCls)}
-        ${stat('Disk R/W', c.disk_r != null ? `${bytes(c.disk_r)}<small>/${bytes(c.disk_w)}</small>` : '-')}${stat('Suhu', c.temp != null ? c.temp + '°C' : '-', pctCls(c.temp, 65, 75))}${stat('Swap', c.swap_total ? (c.swap ?? 0) + '%' : '-', pctCls(c.swap, 50, 80))}
-        ${stat('Uptime', uptime(c.uptime))}${stat('Proses', c.procs ?? '-')}${stat('TCP conn', c.tcp ?? '-')}
+        ${stat('⬇ RX', bps(c.rx), 'rx')}${stat('⬆ TX', bps(c.tx), 'tx')}${stat('Disk R/W', c.disk_r != null ? `${bytes(c.disk_r)}<small>/${bytes(c.disk_w)}</small>` : '-')}
+        ${stat('Suhu', c.temp != null ? c.temp + '°C' : '-', pctCls(c.temp, 65, 75))}${stat('Swap', c.swap_total ? `${c.swap ?? 0}%<small> ${bytes(c.swap_total)}</small>` : '-', pctCls(c.swap, 50, 80))}${stat('Uptime', uptime(c.uptime))}
+        ${stat('Proses', c.procs ?? '-')}${stat('TCP conn', c.tcp ?? '-')}${stat('Service', svcCount(c), svcBad(c) ? 'bad' : '')}
       </div>
       ${svc}${spark(c.spark, 'var(--cpu)')}${issues(c)}
       ${foot(esc([c.os, c.kernel].filter(Boolean).join(' · ') || c.hostname || ''), c.last_seen)}
@@ -105,7 +140,7 @@ const NM = (() => {
       <div class="stats">
         ${stat('WAN ' + (w ? esc(w.name) : ''), w ? (w.running ? '● UP' : '✖ DOWN') : '-', w ? (w.running ? 'good' : 'bad') : '')}
         ${stat('⬇ RX', bps(w && w.rx_bps), 'rx')}${stat('⬆ TX', bps(w && w.tx_bps), 'tx')}
-        ${stat('PPP aktif', c.ppp ?? '-')}${stat('Hotspot', c.hotspot ?? '-')}${stat('DHCP lease', c.dhcp ?? '-')}
+        ${stat('PPPoE online', c.ppp != null ? `${c.ppp}${c.ppp_secrets ? `<small>/${c.ppp_secrets}</small>` : ''}` : '-', c.ppp_offline ? 'warnv' : '')}${stat('Hotspot aktif', c.hotspot != null ? `${c.hotspot}${c.hotspot_users ? `<small>/${c.hotspot_users}</small>` : ''}` : '-')}${stat('DHCP lease', c.dhcp ?? '-')}
         ${stat('Latency', c.latency != null ? c.latency + ' ms' : '-', pctCls(c.latency, 150, 500))}${stat('Suhu / Volt', `${c.temp != null ? c.temp + '°' : '-'} <small>${c.voltage != null ? c.voltage + 'V' : ''}</small>`, pctCls(c.temp, 65, 75))}${stat('Interface', c.if_total ? `${c.if_up}<small>/${c.if_total} up</small>` : '-')}
       </div>
       ${spark(c.spark, 'var(--mem)')}${issues(c)}
@@ -300,5 +335,5 @@ const NM = (() => {
     return { reset: () => { left = sec; tick(); }, start: () => setInterval(tick, 1000) };
   }
 
-  return { esc, bytes, bps, uptime, ago, hm, icon, css, serverCard, mikrotikCard, table, kpis, dashboard, area, gauge, ring, clock, countdown, STATUS, meter, setTheme };
+  return { cpuSpec, cpuName, loadBars, esc, bytes, bps, uptime, ago, hm, icon, css, serverCard, mikrotikCard, table, kpis, dashboard, area, gauge, ring, clock, countdown, STATUS, meter, setTheme };
 })();

@@ -86,6 +86,7 @@ class Health
             'ips' => $public ? [] : ($d['ips'] ?? []), 'agent' => $d['agent_version'] ?? null,
             'kernel' => $d['kernel'] ?? null, 'cpu_model' => $d['cpu_model'] ?? null,
             'reboot' => ! empty($d['reboot_required']),
+            'hw' => $d['hw'] ?? null,
             'last_seen' => $s->last_seen?->timestamp,
         ];
     }
@@ -104,6 +105,7 @@ class Health
             'temp' => $d['temperature'] ?? null, 'latency' => $d['latency'] ?? null,
             'wan' => $d['wan'] ?? null,
             'ppp' => $d['ppp_active'] ?? null, 'hotspot' => $d['hotspot_active'] ?? null, 'dhcp' => $d['dhcp_leases'] ?? null,
+            'ppp_secrets' => $d['ppp_secrets'] ?? null, 'ppp_offline' => $d['ppp_offline'] ?? null, 'hotspot_users' => $d['hotspot_users'] ?? null,
             'cpu_count' => $d['cpu_count'] ?? null, 'arch' => $d['arch'] ?? null,
             'mem_total' => $d['mem_total'] ?? null, 'mem_used' => isset($d['mem_total']) ? $d['mem_total'] - $d['mem_free'] : null,
             'hdd' => isset($d['hdd_total']) ? self::pct($d['hdd_total'] - $d['hdd_free'], $d['hdd_total']) : null,

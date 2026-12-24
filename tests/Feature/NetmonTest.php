@@ -135,4 +135,45 @@ class NetmonTest extends TestCase
         $this->assertSame("\x05", RouterOsClient::encodeLength(5));
         $this->assertSame("\x81\x00", RouterOsClient::encodeLength(0x100));
     }
+
+    public function test_agent_spesifikasi_hardware_disaring(): void
+    {
+        $s = Server::create(['name' => 'V', 'type' => 'vps', 'enabled' => true, 'is_public' => true]);
+        $this->report($s, ['hw' => [
+            'cpu' => ['model' => str_repeat('X', 500), 'threads' => 8, 'cores' => 4, 'mhz' => 2400, 'evil' => 'x'],
+            'mem' => ['total' => 8e9, 'available' => 6e9, 'jahat' => 1],
+            'blk' => [['name' => 'vda', 'size' => 8e10, 'type' => 'Virtual'], ['size' => 1]],
+            'virt' => ['virtual' => true, 'platform' => 'KVM'],
+        ]])->assertOk();
+        $hw = $s->fresh()->last_data['hw'];
+        $this->assertSame(120, mb_strlen($hw['cpu']['model']));
+        $this->assertArrayNotHasKey('evil', $hw['cpu']);
+        $this->assertArrayNotHasKey('jahat', $hw['mem']);
+        $this->assertCount(1, $hw['blk']);
+        $this->assertTrue($hw['virt']['virtual']);
+        $card = \App\Services\Health::serverCard($s->fresh(), true);
+        $this->assertSame(8, $card['hw']['cpu']['threads']);
+    }
+
+    public function test_sesi_pppoe_dan_hotspot_digabung(): void
+    {
+        $m = new \ReflectionMethod(\App\Services\MikrotikPoller::class, 'sessions');
+        $map = [];
+        $prev = ['ts' => 100.0, 'map' => ['hs:AA' => [1000, 2000]]];
+        $r = $m->invokeArgs(new \App\Services\MikrotikPoller, [
+            [['name' => 'budi', 'address' => '10.0.0.2', 'uptime' => '1h']],
+            [['name' => 'budi', 'profile' => '10M'], ['name' => 'ani', 'profile' => '20M'], ['name' => 'off', 'disabled' => 'true']],
+            [['user' => 'v1', 'mac-address' => 'AA', 'bytes-in' => '2000', 'bytes-out' => '12000']],
+            ['budi' => ['down' => 5000, 'up' => 700]], $prev, 110.0, &$map,
+        ]);
+        $this->assertSame(1, $r['ppp_offline']);
+        $budi = collect($r['ppp'])->firstWhere('name', 'budi');
+        $this->assertTrue($budi['online']);
+        $this->assertSame('10M', $budi['profile']);
+        $this->assertSame(5000, $budi['down']);
+        $this->assertFalse(collect($r['ppp'])->firstWhere('name', 'ani')['online']);
+        $this->assertSame(8000, $r['hotspot'][0]['down']); // (12000-2000)*8/10
+        $this->assertSame(800, $r['hotspot'][0]['up']);
+        $this->assertSame([2000.0, 12000.0], $map['hs:AA']);
+    }
 }

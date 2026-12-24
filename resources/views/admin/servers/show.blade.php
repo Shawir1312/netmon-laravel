@@ -20,7 +20,7 @@
   <p class="muted" style="margin-top:0">Login SSH ke server Ubuntu tersebut lalu jalankan:</p>
 @else
 <details class="panel"><summary style="cursor:pointer;font-weight:600;display:flex;gap:8px;align-items:center"><x-icon name="settings" /> Perintah instalasi / update agent &amp; token</summary>
-  <p class="muted">Jalankan di server Ubuntu (lokal/VPS) untuk memasang / memperbarui agent (agent terpasang: v{{ $d['agent_version'] ?? '-' }}, terbaru v1.1.0):</p>
+  <p class="muted">Jalankan di server Ubuntu (lokal/VPS) untuk memasang / memperbarui agent (agent terpasang: v{{ $d['agent_version'] ?? '-' }}, terbaru v1.2.0):</p>
 @endif
   <pre class="code" id="cmd">{{ $installCmd }}</pre>
   <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
@@ -40,8 +40,7 @@
       <tr><td>OS</td><td>{{ $d['os'] ?? '-' }}</td></tr>
       <tr><td>Kernel</td><td>{{ $d['kernel'] ?? '-' }}</td></tr>
       <tr><td>Uptime</td><td id="i-up">-</td></tr>
-      <tr><td>CPU</td><td title="{{ $d['cpu_model'] ?? '' }}">{{ $d['cores'] ?? '?' }} core</td></tr>
-      <tr><td>Load average</td><td id="i-load">-</td></tr>
+      <tr><td>Platform</td><td id="i-virt">-</td></tr>
       <tr><td>Proses / TCP</td><td id="i-proc">-</td></tr>
       <tr><td>IP Address</td><td>
         @forelse ($d['ips'] ?? [] as $ip)<div>{{ $ip['addr'] }} <span class="muted">({{ $ip['if'] }})</span></div>@empty {{ $d['ip'] ?? '-' }} <span class="muted">(pelapor)</span> @endforelse
@@ -52,11 +51,29 @@
     <div class="ph"><x-icon name="memory-stick" /><span class="t">Memory</span><span class="r" id="swap"></span></div>
     <div class="gauge"><canvas id="g-mem"></canvas><div class="gv" id="gv-mem"></div></div>
     <div class="gauge-sub" id="gs-mem">-</div>
+    <table class="info memtab" id="memtab"><tbody></tbody></table>
   </div>
   <div class="panel">
     <div class="ph"><x-icon name="hard-drive" /><span class="t">Storage (<span id="root-mnt">/</span>)</span><span class="r" id="temp"></span></div>
     <div class="gauge"><canvas id="g-disk"></canvas><div class="gv" id="gv-disk"></div></div>
     <div class="gauge-sub" id="gs-disk">-</div>
+  </div>
+</div>
+
+<div class="g3">
+  <div class="panel">
+    <div class="ph"><x-icon name="cpu" /><span class="t">Prosesor</span><span class="r" id="cpu-topo"></span></div>
+    <div class="cpuname" id="cpu-name">-</div>
+    <table class="info"><tbody id="cputab"></tbody></table>
+  </div>
+  <div class="panel">
+    <div class="ph"><x-icon name="gauge" /><span class="t">Load Average</span><span class="r" id="load-thr"></span></div>
+    <div id="loadbox" class="loadbig"></div>
+    <p class="muted small" style="margin:10px 0 0">Persentase = load ÷ jumlah thread CPU. Di atas 100% berarti ada proses yang mengantre CPU.</p>
+  </div>
+  <div class="panel">
+    <div class="ph"><x-icon name="hard-drive" /><span class="t">Disk Fisik</span><span class="r" id="blk-total"></span></div>
+    <table class="dense"><thead><tr><th>Device</th><th>Model</th><th>Jenis</th><th class="num">Ukuran</th></tr></thead><tbody id="blktab"></tbody></table>
   </div>
 </div>
 
@@ -111,7 +128,29 @@ async function load() {
   const st = document.getElementById('st'); st.className = 'badge ' + c.status; st.textContent = NM.STATUS[c.status];
   document.getElementById('seen').textContent = NM.ago(c.last_seen);
   document.getElementById('i-up').textContent = NM.uptime(c.uptime);
-  document.getElementById('i-load').textContent = c.load ? c.load.map((x) => Number(x).toFixed(2)).join(' / ') : '-';
+  const hw = c.hw || {}, cpu = hw.cpu || {}, mem = hw.mem || {}, need = '<span class="muted">update agent ke v1.2</span>';
+  const sp = NM.cpuSpec(c);
+  document.getElementById('i-virt').innerHTML = hw.virt ? (hw.virt.virtual ? `Virtual · ${NM.esc(hw.virt.platform || '')}` : hw.virt.virtual === false ? `Fisik (bare metal) · ${NM.esc(hw.virt.platform || '')}` : '-') : need;
+  document.getElementById('cpu-name').textContent = cpu.model || c.cpu_model || '-';
+  document.getElementById('cpu-topo').textContent = sp.topo;
+  const row = (k, v) => `<tr><td>${k}</td><td>${v ?? '-'}</td></tr>`;
+  const mhz = (v) => (v ? `${v} MHz (${(v / 1000).toFixed(2)} GHz)` : null);
+  document.getElementById('cputab').innerHTML = c.hw ? [
+    row('Vendor', NM.esc(cpu.vendor || '-')), row('Arsitektur', NM.esc(cpu.arch || '-')),
+    row('Socket', cpu.sockets), row('Core fisik', cpu.cores), row('Thread', cpu.threads),
+    row('Frekuensi', mhz(cpu.mhz)), row('Frekuensi maks', mhz(cpu.max_mhz)), row('Cache', NM.esc(cpu.cache || '-')),
+  ].join('') : row('Detail', need) + row('Core', c.cores);
+  document.getElementById('load-thr').textContent = sp.threads ? sp.threads + ' thread' : '';
+  document.getElementById('loadbox').innerHTML = NM.loadBars(c) || '<span class="muted">-</span>';
+  const blk = hw.blk || [];
+  document.getElementById('blktab').innerHTML = blk.length ? blk.map((b) => `<tr><td class="mono">${NM.esc(b.name)}</td><td>${NM.esc(b.model || '-')}</td><td>${b.type ? `<span class="tag">${NM.esc(b.type)}</span>` : '-'}</td><td class="num">${NM.bytes(b.size)}</td></tr>`).join('') : `<tr><td colspan="4">${c.hw ? '-' : need}</td></tr>`;
+  document.getElementById('blk-total').textContent = blk.length ? 'total ' + NM.bytes(blk.reduce((a, b) => a + (b.size || 0), 0)) : '';
+  document.getElementById('memtab').querySelector('tbody').innerHTML = mem.total ? [
+    row('Total', NM.bytes(mem.total)), row('Dipakai aplikasi', NM.bytes(d.mem_used)),
+    row('Cache + buffer', NM.bytes((mem.cached || 0) + (mem.buffers || 0))), row('Tersedia', NM.bytes(mem.available)),
+    row('Bebas', NM.bytes(mem.free)), row('Shared', NM.bytes(mem.shared)),
+    row('Swap', mem.swap_total ? `${NM.bytes(mem.swap_total - mem.swap_free)} / ${NM.bytes(mem.swap_total)}` : 'tidak ada'),
+  ].join('') : '';
   document.getElementById('i-proc').textContent = (c.procs ?? '-') + ' / ' + (c.tcp ?? '-');
   document.getElementById('issues').innerHTML = c.issues.filter((i) => i.key !== 'pending').map((i) => `<div class="alert ${c.status === 'offline' ? 'err' : 'warn'}">${NM.esc(i.msg)}</div>`).join('');
 

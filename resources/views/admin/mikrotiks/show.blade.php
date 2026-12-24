@@ -29,7 +29,9 @@
       <tr><td>Uptime</td><td id="i-up">-</td></tr>
       <tr><td>Storage</td><td id="i-hdd">-</td></tr>
       <tr><td>Suhu / Tegangan</td><td>{{ isset($d['temperature']) ? $d['temperature'].'°C' : '-' }} / {{ isset($d['voltage']) ? $d['voltage'].' V' : '-' }}</td></tr>
-      <tr><td>PPP / Hotspot / DHCP</td><td>{{ $d['ppp_active'] ?? '-' }} / {{ $d['hotspot_active'] ?? '-' }} / {{ $d['dhcp_leases'] ?? '-' }}</td></tr>
+      <tr><td>PPPoE online</td><td>{{ $d['ppp_active'] ?? '-' }}{{ isset($d['ppp_secrets']) ? ' / '.$d['ppp_secrets'].' user' : '' }}</td></tr>
+      <tr><td>Hotspot aktif</td><td>{{ $d['hotspot_active'] ?? '-' }}{{ isset($d['hotspot_users']) ? ' / '.$d['hotspot_users'].' user' : '' }}</td></tr>
+      <tr><td>DHCP lease</td><td>{{ $d['dhcp_leases'] ?? '-' }}</td></tr>
     </tbody></table>
   </div>
   <div class="panel">
@@ -59,6 +61,18 @@
   </div>
 </div>
 
+<div class="panel" id="users">
+  <div class="ph"><x-icon name="users" /><span class="t">User Pelanggan</span><span class="r small muted" id="u-ts"></span></div>
+  <div class="ukpis" id="ukpis"></div>
+  <div class="utools">
+    <div class="seg" id="utab"><button data-t="ppp" class="on">PPPoE</button><button data-t="hs">Hotspot</button></div>
+    <div class="seg" id="ufilter"><button data-f="all" class="on">Semua</button><button data-f="on">Online</button><button data-f="off">Offline</button></div>
+    <input type="search" id="uq" placeholder="Cari user, IP, MAC, profile…">
+    <span class="muted small" id="ucount"></span>
+  </div>
+  <div class="table-wrap utable"><table class="dense"><thead id="uhead"></thead><tbody id="ubody"></tbody></table></div>
+</div>
+
 <div class="panel">
   <div class="ph"><x-icon name="cable" /><span class="t">Interface</span><span class="r"><a href="{{ route('admin.netmon', ['id' => $m->id]) }}">grafik per interface →</a></span></div>
   <div class="table-wrap"><table class="dense"><thead><tr><th></th><th>Nama</th><th>Tipe</th><th>Komentar</th><th class="num">⬇ RX</th><th class="num">⬆ TX</th></tr></thead><tbody id="ifs"></tbody></table></div>
@@ -85,11 +99,56 @@ async function load() {
   document.getElementById('v-wan').innerHTML = c.wan ? `<span class="d">↓${NM.bps(c.wan.rx_bps)}</span> <span class="u">↑${NM.bps(c.wan.tx_bps)}</span>` : '-';
   document.getElementById('v-lat').textContent = c.latency != null ? c.latency + ' ms' : '-';
   document.getElementById('ifs').innerHTML = (d.interfaces || []).map((i) => `<tr><td><span class="dot ${i.running ? 'up' : 'down'}"></span></td><td class="mono">${NM.esc(i.name)}</td><td class="muted">${NM.esc(i.type)}</td><td class="muted small">${NM.esc(i.comment)}</td><td class="num" style="color:var(--rx)">${NM.bps(i.rx_bps)}</td><td class="num" style="color:var(--tx)">${NM.bps(i.tx_bps)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">-</td></tr>';
+  sess = r.sessions || null; renderUsers(c, d);
   const s = r.series, ts = s.map((x) => x[0]);
   NM.area(document.getElementById('ch-cpu'), ts, [{ label: 'CPU', color: 'var(--cpu)', data: s.map((x) => x[1]) }, { label: 'RAM', color: 'var(--mem)', data: s.map((x) => x[2]), fill: false }], { max: 100, fmt: (v) => Math.round(v) + '%' });
   NM.area(document.getElementById('ch-net'), ts, [{ label: 'RX', color: 'var(--rx)', data: s.map((x) => x[3]) }, { label: 'TX', color: 'var(--tx)', data: s.map((x) => x[4]) }], { fmt: NM.bps });
   NM.area(document.getElementById('ch-lat'), ts, [{ label: 'Latency', color: 'var(--lat)', data: s.map((x) => x[7]) }], { fmt: (v) => Math.round(v) + ' ms' });
 }
+/* ---- Daftar user PPPoE & Hotspot ---- */
+let sess = null, utab = 'ppp', ufilter = 'all', usort = null, lastC = null, lastD = null;
+const UCOLS = {
+  ppp: [['', null], ['Username', 'name'], ['Profile', 'profile'], ['IP', 'address'], ['Caller ID', 'caller'], ['Uptime', 'uptime'], ['⬇ Download', 'down'], ['⬆ Upload', 'up'], ['Terakhir keluar', 'last_out'], ['Komentar', 'comment']],
+  hs: [['User', 'user'], ['IP', 'address'], ['MAC', 'mac'], ['Uptime', 'uptime'], ['Login', 'login_by'], ['⬇ Download', 'down'], ['⬆ Upload', 'up'], ['Total ⬇ / ⬆', 'bytes_out'], ['Server', 'server']],
+};
+function renderUsers(c, d) {
+  lastC = c; lastD = d;
+  const ppp = (sess && sess.ppp) || [], hs = (sess && sess.hotspot) || [];
+  const on = ppp.filter((x) => x.online).length, dis = ppp.filter((x) => x.disabled).length;
+  const off = ppp.length - on - dis;
+  const sum = (a, k) => a.reduce((t, x) => t + (x[k] || 0), 0);
+  const k = (lbl, v, cls = '') => `<div class="uk ${cls}"><span>${lbl}</span><b>${v}</b></div>`;
+  document.getElementById('ukpis').innerHTML = k('PPPoE online', on, 'good') + k('PPPoE offline', c.ppp_secrets != null ? off : '-', off ? 'warn' : '') + k('Disabled', c.ppp_secrets != null ? dis : '-')
+    + k('Hotspot aktif', hs.length, 'good') + k('User hotspot', c.hotspot_users ?? '-')
+    + k('⬇ PPPoE', NM.bps(sum(ppp, 'down')), 'rx') + k('⬇ Hotspot', NM.bps(sum(hs, 'down')), 'rx');
+  document.getElementById('u-ts').textContent = sess ? 'data poll ' + NM.ago(sess.ts) : '';
+  document.getElementById('ufilter').style.display = utab === 'ppp' ? '' : 'none';
+  const q = document.getElementById('uq').value.trim().toLowerCase();
+  let rows = utab === 'ppp' ? ppp : hs;
+  if (utab === 'ppp' && ufilter !== 'all') rows = rows.filter((x) => (ufilter === 'on' ? x.online : !x.online));
+  if (q) rows = rows.filter((x) => Object.values(x).some((v) => v != null && String(v).toLowerCase().includes(q)));
+  const key = usort || (utab === 'ppp' ? null : 'down');
+  rows = [...rows].sort((a, b) => {
+    if (!key) return (b.online - a.online) || (b.down || 0) - (a.down || 0) || String(a.name).localeCompare(String(b.name));
+    const x = a[key], y = b[key];
+    return typeof x === 'number' || typeof y === 'number' ? (y || 0) - (x || 0) : String(x ?? '').localeCompare(String(y ?? ''));
+  });
+  const total = rows.length; rows = rows.slice(0, 500);
+  document.getElementById('ucount').textContent = `${total} user` + (total > 500 ? ' (500 ditampilkan, pakai pencarian)' : '');
+  document.getElementById('uhead').innerHTML = '<tr>' + UCOLS[utab].map(([l, f]) => `<th ${f ? `data-s="${f}" class="sortable${['down', 'up', 'uptime', 'bytes_out'].includes(f) ? ' num' : ''}${usort === f ? ' on' : ''}"` : ''}>${l}</th>`).join('') + '</tr>';
+  document.querySelectorAll('#uhead th[data-s]').forEach((th) => th.onclick = () => { usort = usort === th.dataset.s ? null : th.dataset.s; renderUsers(lastC, lastD); });
+  const e = NM.esc, rate = (v, cls) => `<td class="num" style="color:var(--${cls})">${v != null ? NM.bps(v) : '<span class="muted">-</span>'}</td>`;
+  const empty = (msg) => `<tr><td colspan="${UCOLS[utab].length}" class="muted">${msg}</td></tr>`;
+  if (!sess) { document.getElementById('ubody').innerHTML = empty('Belum ada data. Klik Poll atau tunggu polling berikutnya.'); return; }
+  document.getElementById('ubody').innerHTML = (utab === 'ppp'
+    ? rows.map((x) => `<tr class="${x.online ? '' : 'off'}"><td><span class="dot ${x.online ? 'up' : x.disabled ? '' : 'down'}" title="${x.online ? 'online' : x.disabled ? 'disabled' : 'offline'}"></span></td><td class="mono b">${e(x.name)}</td><td>${e(x.profile || '-')}</td><td class="mono">${e(x.address || '-')}</td><td class="mono small">${e(x.caller || '-')}</td><td class="num">${x.online ? NM.uptime(x.uptime) : '-'}</td>${rate(x.down, 'rx')}${rate(x.up, 'tx')}<td class="small muted">${x.online ? '' : e(x.last_out || '-')}${!x.online && x.last_reason ? `<br>${e(x.last_reason)}` : ''}</td><td class="small muted">${e(x.comment || '')}</td></tr>`)
+    : rows.map((x) => `<tr><td class="mono b">${e(x.user)}</td><td class="mono">${e(x.address || '-')}</td><td class="mono small">${e(x.mac || '-')}</td><td class="num">${NM.uptime(x.uptime)}</td><td>${e(x.login_by || '-')}</td>${rate(x.down, 'rx')}${rate(x.up, 'tx')}<td class="num small">${NM.bytes(x.bytes_out)} / ${NM.bytes(x.bytes_in)}</td><td class="small muted">${e(x.server || '-')}</td></tr>`)
+  ).join('') || empty(utab === 'ppp' ? (sess.ppp ? 'Tidak ada user yang cocok.' : 'PPP tidak aktif / user API tidak punya izin.') : 'Tidak ada user hotspot aktif.');
+}
+document.querySelectorAll('#utab button').forEach((b) => b.onclick = () => { document.querySelectorAll('#utab button').forEach((x) => x.classList.remove('on')); b.classList.add('on'); utab = b.dataset.t; usort = null; renderUsers(lastC, lastD); });
+document.querySelectorAll('#ufilter button').forEach((b) => b.onclick = () => { document.querySelectorAll('#ufilter button').forEach((x) => x.classList.remove('on')); b.classList.add('on'); ufilter = b.dataset.f; renderUsers(lastC, lastD); });
+document.getElementById('uq').oninput = () => renderUsers(lastC, lastD);
+
 document.querySelectorAll('#range button').forEach((b) => b.onclick = () => { document.querySelectorAll('#range button').forEach((x) => x.classList.remove('on')); b.classList.add('on'); hours = +b.dataset.h; load(); });
 load(); setInterval(load, 30000);
 </script>
