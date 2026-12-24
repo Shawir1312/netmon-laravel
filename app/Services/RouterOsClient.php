@@ -63,6 +63,43 @@ class RouterOsClient
         }
     }
 
+    /**
+     * Ping dari router: /ping address=.. count=.. -> ['avg','min','max' (ms), 'loss' (%), 'sent', 'received'].
+     * Butuh policy "test" pada user API.
+     */
+    public function ping(string $address, int $count = 3): array
+    {
+        $rows = $this->print('/ping', ['=address='.$address, '=count='.$count, '=interval=0.3']);
+        $last = [];
+        $times = [];
+        foreach ($rows as $r) {
+            if (isset($r['sent'])) $last = $r;
+            if (isset($r['time'])) $times[] = self::parseMs($r['time']);
+        }
+        $sent = (int) ($last['sent'] ?? $count);
+        $recv = (int) ($last['received'] ?? count($times));
+        $loss = isset($last['packet-loss']) ? (float) $last['packet-loss'] : ($sent ? round(100 * (1 - $recv / $sent)) : 100);
+        $avg = isset($last['avg-rtt']) ? self::parseMs($last['avg-rtt']) : ($times ? array_sum($times) / count($times) : null);
+        return [
+            'avg' => $recv > 0 && $avg !== null ? round($avg, 1) : null,
+            'min' => isset($last['min-rtt']) && $recv > 0 ? round(self::parseMs($last['min-rtt']), 1) : ($times ? round(min($times), 1) : null),
+            'max' => isset($last['max-rtt']) && $recv > 0 ? round(self::parseMs($last['max-rtt']), 1) : ($times ? round(max($times), 1) : null),
+            'loss' => $loss, 'sent' => $sent, 'received' => $recv,
+        ];
+    }
+
+    /** "12ms345us", "1s5ms", "345us", "12ms", "0.5" -> milidetik */
+    public static function parseMs(string $v): float
+    {
+        if (is_numeric($v)) return (float) $v;
+        $ms = 0.0;
+        preg_match_all('/([\d.]+)(ms|us|s|m)/', $v, $m, PREG_SET_ORDER);
+        foreach ($m as [, $n, $u]) {
+            $ms += (float) $n * ['s' => 1000, 'ms' => 1, 'us' => 0.001, 'm' => 60000][$u];
+        }
+        return $ms;
+    }
+
     /** Kirim satu perintah dan baca sampai !done. */
     public function talk(array $words): array
     {

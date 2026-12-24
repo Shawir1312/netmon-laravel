@@ -24,8 +24,8 @@
     <div class="chartbox"><canvas data-nm="trend-traffic"></canvas></div>
   </div>
   <div class="panel">
-    <div class="ph"><x-icon name="cpu" /><span class="t">CPU Rata-rata &amp; Latency (24 jam)</span></div>
-    <div class="legend"><span><i style="background:var(--cpu)"></i>CPU Server %</span><span><i style="background:var(--mem)"></i>CPU MikroTik %</span><span><i style="background:var(--lat)"></i>Latency ms</span></div>
+    <div class="ph"><x-icon name="cpu" /><span class="t">CPU Rata-rata &amp; Ping Internet (24 jam)</span></div>
+    <div class="legend"><span><i style="background:var(--cpu)"></i>CPU Server %</span><span><i style="background:var(--mem)"></i>CPU MikroTik %</span><span><i style="background:var(--lat)"></i>Ping ms (MikroTik &amp; server lokal)</span></div>
     <div class="chartbox"><canvas data-nm="trend-cpu"></canvas></div>
   </div>
 </div>

@@ -31,6 +31,15 @@
     </div>
   </div>
   <div class="panel">
+    <h2>Cek Internet (Ping)</h2>
+    <p class="muted small">Setiap MikroTik dan server lokal melakukan ping sendiri ke alamat ini (bukan dari VPS dashboard), sehingga terlihat kualitas internet masing-masing cabang. MikroTik butuh policy <b>test</b> pada user API.</p>
+    <div class="row">
+      <div class="field"><label>Alamat ping</label><input type="text" name="ping_target" value="{{ old('ping_target', $s['ping_target']) }}" placeholder="8.8.8.8 atau google.com"></div>
+      <div class="field"><label>Peringatan jika ping di atas (ms)</label><input type="number" name="warn_ping" value="{{ old('warn_ping', $s['warn_ping']) }}"></div>
+      <div class="field"><label>Peringatan jika packet loss (%)</label><input type="number" name="warn_loss" value="{{ old('warn_loss', $s['warn_loss']) }}"></div>
+    </div>
+  </div>
+  <div class="panel">
     <h2>Notifikasi Telegram</h2>
     <p class="muted small">Buat bot lewat <b>@BotFather</b>, lalu kirim pesan ke bot / tambahkan ke grup. Chat ID bisa dilihat lewat <b>@userinfobot</b> (grup diawali tanda minus).</p>
     <div class="row">

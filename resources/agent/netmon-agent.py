@@ -6,6 +6,7 @@ Hanya memakai pustaka standar Python 3. Konfigurasi dibaca dari
 Jalankan sekali untuk tes:  python3 netmon-agent.py --once
 """
 import json
+import re
 import os
 import platform
 import socket
@@ -15,7 +16,7 @@ import time
 import urllib.request
 import urllib.error
 
-AGENT_VERSION = "1.2.0"
+AGENT_VERSION = "1.3.0"
 CONF_FILE = os.environ.get("NETMON_CONF", "/etc/netmon-agent.conf")
 REAL_FS = {"ext2", "ext3", "ext4", "xfs", "btrfs", "zfs", "f2fs", "jfs", "reiserfs", "ntfs", "vfat", "exfat", "nfs", "nfs4", "cifs"}
 SKIP_IF = ("lo", "veth", "docker", "br-", "virbr", "vnet", "tun", "tap", "cali", "flannel", "cni", "kube")
@@ -259,6 +260,41 @@ def block_devices():
     return out[:16]
 
 
+def ping_host(target, count=3):
+    """Ping dari server ini ke internet. Fallback ke koneksi TCP bila perintah ping tidak ada."""
+    if not target:
+        return None
+    res = {"target": target, "avg": None, "min": None, "max": None, "loss": None}
+    try:
+        out = subprocess.run(["ping", "-n", "-c", str(count), "-i", "0.3", "-W", "2", target],
+                             capture_output=True, text=True, timeout=15).stdout
+        m = re.search(r"(\d+(?:\.\d+)?)% packet loss", out)
+        if m:
+            res["loss"] = float(m.group(1))
+            r = re.search(r"= ([\d.]+)/([\d.]+)/([\d.]+)", out)
+            if r:
+                res["min"], res["avg"], res["max"] = [round(float(x), 1) for x in r.groups()]
+            return res
+    except (OSError, subprocess.SubprocessError):
+        pass
+    # tanpa binary ping (mis. container): ukur waktu koneksi TCP ke port 443/53
+    times, ok = [], 0
+    for _ in range(count):
+        for port in (443, 53):
+            t0 = time.time()
+            try:
+                socket.create_connection((target, port), timeout=2).close()
+                times.append((time.time() - t0) * 1000)
+                ok += 1
+                break
+            except OSError:
+                continue
+    res["loss"] = round(100.0 * (count - ok) / count, 1)
+    if times:
+        res.update(avg=round(sum(times) / len(times), 1), min=round(min(times), 1), max=round(max(times), 1), method="tcp")
+    return res
+
+
 def cpu_model():
     for line in read("/proc/cpuinfo").splitlines():
         if line.startswith("model name"):
@@ -302,7 +338,7 @@ def send(url, token, payload):
 def main():
     url, token = load_conf()
     once = "--once" in sys.argv
-    interval, services = 30, []
+    interval, services, ping_target = 30, [], "8.8.8.8"
     prev_cpu = cpu_times()
     prev_net, prev_t = net_bytes(), time.time()
     prev_disk = disk_bytes()
@@ -346,9 +382,11 @@ def main():
                 "reboot_required": os.path.exists("/var/run/reboot-required"),
                 "hw": {"cpu": cpu_info(), "mem": meminfo_detail(), "blk": block_devices(), "virt": virtualization()},
                 "services": service_states(services),
+                "ping": ping_host(ping_target),
             }
             reply = send(url, token, payload)
             interval = max(5, int(reply.get("interval", interval)))
+            ping_target = str(reply.get("ping_target", ping_target) or "")[:100]
             new_services = reply.get("services", [])
             if new_services != services:
                 services = new_services

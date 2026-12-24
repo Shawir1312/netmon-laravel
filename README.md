@@ -6,7 +6,10 @@ Aplikasi Laravel untuk memantau:
   status service systemd (nginx, mysql, dll.), tanda "perlu reboot". Data dikirim oleh **agent** kecil (Python bawaan Ubuntu).
 - **MikroTik cabang** — CPU, RAM, storage, suhu/tegangan, uptime, status & trafik semua interface, link WAN,
   jumlah PPP aktif / Hotspot / DHCP lease, plus **daftar user PPPoE** (online/offline, profile, IP, caller ID,
-  kecepatan per user, terakhir keluar) dan **user Hotspot aktif** (IP, MAC, uptime, kecepatan, total byte) di halaman detail admin. Dipolling dari dashboard lewat **RouterOS API** (8728 / API-SSL 8729), v6 & v7.
+  kecepatan per user, terakhir keluar) dan **user Hotspot aktif** (IP, MAC, uptime, kecepatan, total byte) di halaman detail admin.
+- **Ping internet dari tiap perangkat**: MikroTik dan server lokal masing-masing melakukan ping ke alamat di Pengaturan
+  (default 8.8.8.8), bukan dari VPS dashboard. User API MikroTik butuh policy `test`
+  (`/user group set monitor policy=read,api,test`). Dipolling dari dashboard lewat **RouterOS API** (8728 / API-SSL 8729), v6 & v7.
 
 ## Menu
 
@@ -115,7 +118,8 @@ bash deploy/install-aapanel.sh /www/wwwroot/mon.snetwifi.com https://mon.snetwif
 ```
 
 Agent v1.1 menambah **Disk I/O** dan **IP address**; v1.2 menambah **spesifikasi hardware**
-(model prosesor, core/thread, frekuensi, cache, detail RAM, disk fisik, virtualisasi). Untuk server yang sudah terpasang agent lama,
+(model prosesor, core/thread, frekuensi, cache, detail RAM, disk fisik, virtualisasi); v1.3 menambah
+**ping ke internet** (default 8.8.8.8, atur di Pengaturan → Cek Internet). Untuk server yang sudah terpasang agent lama,
 jalankan ulang perintah instalasi agent (Admin → Server → detail → "Perintah instalasi / update agent").
 
 ## Notifikasi Telegram

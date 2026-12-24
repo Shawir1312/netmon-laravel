@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\InterfaceHistory;
 use App\Models\MetricHistory;
+use App\Models\Setting;
 use App\Models\Mikrotik;
 use Throwable;
 
@@ -31,6 +32,12 @@ class MikrotikPoller
             $pppSecret = $this->safe(fn () => $api->print('/ppp/secret/print', ['=.proplist=name,service,profile,disabled,comment,remote-address,last-logged-out,last-caller-id,last-disconnect-reason']));
             $hsActive = $this->safe(fn () => $api->print('/ip/hotspot/active/print', ['=.proplist=user,address,mac-address,uptime,bytes-in,bytes-out,login-by,server,comment']));
             $hsUsers = $api->count('/ip/hotspot/user/print');
+            $target = (string) Setting::get('ping_target', '8.8.8.8');
+            try {
+                $ping = ['target' => $target] + $api->ping($target, 3);
+            } catch (RouterOsTrap $e) {
+                $ping = ['target' => $target, 'avg' => null, 'loss' => null, 'error' => $e->getMessage()];
+            }
             $api->close();
             $ppp = $pppActive !== null ? count($pppActive) : null;
             $hotspot = $hsActive !== null ? count($hsActive) : null;
@@ -90,7 +97,8 @@ class MikrotikPoller
                 'hdd_free'       => (float) ($res['free-hdd-space'] ?? 0),
                 'temperature'    => $temperature,
                 'voltage'        => $voltage,
-                'latency'        => $latency,
+                'latency'        => $latency,      // waktu koneksi+login API dari dashboard
+                'ping'           => $ping,         // ping dari router ke internet
                 'ppp_active'     => $ppp,
                 'hotspot_active' => $hotspot,
                 'dhcp_leases'    => $dhcp,
@@ -111,7 +119,7 @@ class MikrotikPoller
                 'cpu' => $data['cpu'],
                 'mem' => Health::pct($data['mem_total'] - $data['mem_free'], $data['mem_total']),
                 'rx' => $wan['rx_bps'] ?? null, 'tx' => $wan['tx_bps'] ?? null,
-                'lat' => $latency,
+                'lat' => $ping['avg'] ?? null,
             ]);
 
             // Riwayat trafik per interface (untuk Net Monitor)

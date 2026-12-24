@@ -31,9 +31,10 @@
 <div class="panel">
   <h2>Persiapan di MikroTik</h2>
   <p class="muted">Buat user khusus <b>read-only</b> dan aktifkan service API di setiap router cabang (Terminal / Winbox):</p>
-  <pre class="code mono">/user group add name=monitor policy=read,api,!write,!policy,!sensitive,!ftp,!reboot,!test,!winbox,!web,!sniff,!romon,!password
+  <pre class="code mono">/user group add name=monitor policy=read,api,test,!write,!policy,!sensitive,!ftp,!reboot,!winbox,!web,!sniff,!romon,!password
 /user add name=netmon group=monitor password=PasswordKuat123
 /ip service set api disabled=no port=8728 address={{ request()->server('SERVER_ADDR') ?: 'IP-dashboard' }}/32</pre>
+  <p class="muted small">Policy <b>test</b> diperlukan agar router bisa melakukan ping ke internet ({{ \App\Models\Setting::get('ping_target') }}). Untuk user yang sudah ada: <span class="mono">/user group set monitor policy=read,api,test</span></p>
   <p class="muted small">Ganti <i>address</i> dengan IP publik / IP VPN server dashboard agar port API hanya bisa diakses dari dashboard. Jika router cabang di belakang NAT, gunakan VPN (WireGuard/L2TP/SSTP) ke kantor pusat atau port-forward. Untuk API-SSL gunakan port 8729 dan centang "Gunakan API-SSL".</p>
 </div>
 @endsection

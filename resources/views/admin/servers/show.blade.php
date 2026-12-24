@@ -20,7 +20,7 @@
   <p class="muted" style="margin-top:0">Login SSH ke server Ubuntu tersebut lalu jalankan:</p>
 @else
 <details class="panel"><summary style="cursor:pointer;font-weight:600;display:flex;gap:8px;align-items:center"><x-icon name="settings" /> Perintah instalasi / update agent &amp; token</summary>
-  <p class="muted">Jalankan di server Ubuntu (lokal/VPS) untuk memasang / memperbarui agent (agent terpasang: v{{ $d['agent_version'] ?? '-' }}, terbaru v1.2.0):</p>
+  <p class="muted">Jalankan di server Ubuntu (lokal/VPS) untuk memasang / memperbarui agent (agent terpasang: v{{ $d['agent_version'] ?? '-' }}, terbaru v1.3.0):</p>
 @endif
   <pre class="code" id="cmd">{{ $installCmd }}</pre>
   <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
@@ -41,6 +41,7 @@
       <tr><td>Kernel</td><td>{{ $d['kernel'] ?? '-' }}</td></tr>
       <tr><td>Uptime</td><td id="i-up">-</td></tr>
       <tr><td>Platform</td><td id="i-virt">-</td></tr>
+      @if ($server->type !== 'vps')<tr><td>Ping internet</td><td id="i-ping">-</td></tr>@endif
       <tr><td>Proses / TCP</td><td id="i-proc">-</td></tr>
       <tr><td>IP Address</td><td>
         @forelse ($d['ips'] ?? [] as $ip)<div>{{ $ip['addr'] }} <span class="muted">({{ $ip['if'] }})</span></div>@empty {{ $d['ip'] ?? '-' }} <span class="muted">(pelapor)</span> @endforelse
@@ -131,6 +132,8 @@ async function load() {
   const hw = c.hw || {}, cpu = hw.cpu || {}, mem = hw.mem || {}, need = '<span class="muted">update agent ke v1.2</span>';
   const sp = NM.cpuSpec(c);
   document.getElementById('i-virt').innerHTML = hw.virt ? (hw.virt.virtual ? `Virtual · ${NM.esc(hw.virt.platform || '')}` : hw.virt.virtual === false ? `Fisik (bare metal) · ${NM.esc(hw.virt.platform || '')}` : '-') : need;
+  const pe = document.getElementById('i-ping'), pg = c.ping;
+  if (pe) pe.innerHTML = !pg ? '<span class="muted">update agent ke v1.3</span>' : pg.loss >= 100 ? `<span style="color:var(--bad)">PUTUS ke ${NM.esc(pg.target)}</span>` : `${pg.avg} ms ke ${NM.esc(pg.target)} <span class="muted">(loss ${Math.round(pg.loss)}%${pg.method === 'tcp' ? ', via TCP' : ''})</span>`;
   document.getElementById('cpu-name').textContent = cpu.model || c.cpu_model || '-';
   document.getElementById('cpu-topo').textContent = sp.topo;
   const row = (k, v) => `<tr><td>${k}</td><td>${v ?? '-'}</td></tr>`;
@@ -175,6 +178,6 @@ async function load() {
   NM.area(document.getElementById('ch-dio'), ts, [{ label: 'Read', color: 'var(--lat)', data: s.map((x) => x[5]) }, { label: 'Write', color: 'var(--disk)', data: s.map((x) => x[6]) }], { fmt: (v) => NM.bytes(v, '/s') });
 }
 document.querySelectorAll('#range button').forEach((b) => b.onclick = () => { document.querySelectorAll('#range button').forEach((x) => x.classList.remove('on')); b.classList.add('on'); hours = +b.dataset.h; load(); });
-load(); setInterval(load, 30000);
+load(); setInterval(() => { if (!document.hidden) load(); }, 15000);
 </script>
 @endpush

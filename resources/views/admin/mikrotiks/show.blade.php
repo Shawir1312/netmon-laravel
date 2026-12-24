@@ -31,6 +31,7 @@
       <tr><td>Suhu / Tegangan</td><td>{{ isset($d['temperature']) ? $d['temperature'].'°C' : '-' }} / {{ isset($d['voltage']) ? $d['voltage'].' V' : '-' }}</td></tr>
       <tr><td>PPPoE online</td><td>{{ $d['ppp_active'] ?? '-' }}{{ isset($d['ppp_secrets']) ? ' / '.$d['ppp_secrets'].' user' : '' }}</td></tr>
       <tr><td>Hotspot aktif</td><td>{{ $d['hotspot_active'] ?? '-' }}{{ isset($d['hotspot_users']) ? ' / '.$d['hotspot_users'].' user' : '' }}</td></tr>
+      <tr><td>Ping internet</td><td id="i-ping">-</td></tr>
       <tr><td>DHCP lease</td><td>{{ $d['dhcp_leases'] ?? '-' }}</td></tr>
     </tbody></table>
   </div>
@@ -56,7 +57,7 @@
     <div class="chartbox"><canvas id="ch-net"></canvas></div>
   </div>
   <div class="panel">
-    <div class="ph"><x-icon name="zap" /><span class="t">Latency API</span><span class="r" id="v-lat">-</span></div>
+    <div class="ph"><x-icon name="zap" /><span class="t">Ping dari router ke <span id="p-target">{{ \App\Models\Setting::get('ping_target') }}</span></span><span class="r" id="v-lat">-</span></div>
     <div class="chartbox"><canvas id="ch-lat"></canvas></div>
   </div>
 </div>
@@ -94,16 +95,21 @@ async function load() {
   NM.gauge(document.getElementById('g-mem'), c.mem, 'var(--mem)');
   document.getElementById('gv-mem').innerHTML = `<div><b>${c.mem ?? '–'}%</b><span>Used</span></div>`;
   document.getElementById('gs-mem').textContent = d.mem_total ? `${NM.bytes(d.mem_total - d.mem_free)} / ${NM.bytes(d.mem_total)}` : '-';
-  document.getElementById('lat').textContent = c.latency != null ? c.latency + ' ms' : '';
+  document.getElementById('lat').textContent = c.latency != null ? 'API ' + c.latency + ' ms' : '';
+  const pg = c.ping;
+  const pingInfo = !pg ? '-' : pg.error ? `<span style="color:var(--warn)">gagal: ${NM.esc(pg.error)} — tambahkan policy <b>test</b> ke group user API</span>`
+    : pg.loss >= 100 ? `<span style="color:var(--bad)">PUTUS (100% loss)</span>` : `${pg.avg} ms <span class="muted">(min ${pg.min ?? '-'} / maks ${pg.max ?? '-'}, loss ${Math.round(pg.loss)}%)</span>`;
+  document.getElementById('i-ping').innerHTML = pingInfo;
+  if (pg && pg.target) document.getElementById('p-target').textContent = pg.target;
   document.getElementById('v-cpu').textContent = c.cpu != null ? c.cpu + '%' : '-';
   document.getElementById('v-wan').innerHTML = c.wan ? `<span class="d">↓${NM.bps(c.wan.rx_bps)}</span> <span class="u">↑${NM.bps(c.wan.tx_bps)}</span>` : '-';
-  document.getElementById('v-lat').textContent = c.latency != null ? c.latency + ' ms' : '-';
-  document.getElementById('ifs').innerHTML = (d.interfaces || []).map((i) => `<tr><td><span class="dot ${i.running ? 'up' : 'down'}"></span></td><td class="mono">${NM.esc(i.name)}</td><td class="muted">${NM.esc(i.type)}</td><td class="muted small">${NM.esc(i.comment)}</td><td class="num" style="color:var(--rx)">${NM.bps(i.rx_bps)}</td><td class="num" style="color:var(--tx)">${NM.bps(i.tx_bps)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">-</td></tr>';
+  document.getElementById('v-lat').innerHTML = pg ? `<span class="${NM.pingCls(pg) === 'good' ? '' : ''}" style="color:var(--${NM.pingCls(pg) === 'bad' ? 'bad' : NM.pingCls(pg) === 'warn' ? 'warn' : 'lat'})">${NM.pingTxt(pg)}</span>` : '-';
+  NM.patch(document.getElementById('ifs'), (d.interfaces || []).map((i) => `<tr><td><span class="dot ${i.running ? 'up' : 'down'}"></span></td><td class="mono">${NM.esc(i.name)}</td><td class="muted">${NM.esc(i.type)}</td><td class="muted small">${NM.esc(i.comment)}</td><td class="num" style="color:var(--rx)">${NM.bps(i.rx_bps)}</td><td class="num" style="color:var(--tx)">${NM.bps(i.tx_bps)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">-</td></tr>');
   sess = r.sessions || null; renderUsers(c, d);
   const s = r.series, ts = s.map((x) => x[0]);
   NM.area(document.getElementById('ch-cpu'), ts, [{ label: 'CPU', color: 'var(--cpu)', data: s.map((x) => x[1]) }, { label: 'RAM', color: 'var(--mem)', data: s.map((x) => x[2]), fill: false }], { max: 100, fmt: (v) => Math.round(v) + '%' });
   NM.area(document.getElementById('ch-net'), ts, [{ label: 'RX', color: 'var(--rx)', data: s.map((x) => x[3]) }, { label: 'TX', color: 'var(--tx)', data: s.map((x) => x[4]) }], { fmt: NM.bps });
-  NM.area(document.getElementById('ch-lat'), ts, [{ label: 'Latency', color: 'var(--lat)', data: s.map((x) => x[7]) }], { fmt: (v) => Math.round(v) + ' ms' });
+  NM.area(document.getElementById('ch-lat'), ts, [{ label: 'Ping', color: 'var(--lat)', data: s.map((x) => x[7]) }], { fmt: (v) => Math.round(v) + ' ms' });
 }
 /* ---- Daftar user PPPoE & Hotspot ---- */
 let sess = null, utab = 'ppp', ufilter = 'all', usort = null, lastC = null, lastD = null;
@@ -140,16 +146,16 @@ function renderUsers(c, d) {
   const e = NM.esc, rate = (v, cls) => `<td class="num" style="color:var(--${cls})">${v != null ? NM.bps(v) : '<span class="muted">-</span>'}</td>`;
   const empty = (msg) => `<tr><td colspan="${UCOLS[utab].length}" class="muted">${msg}</td></tr>`;
   if (!sess) { document.getElementById('ubody').innerHTML = empty('Belum ada data. Klik Poll atau tunggu polling berikutnya.'); return; }
-  document.getElementById('ubody').innerHTML = (utab === 'ppp'
+  NM.patch(document.getElementById('ubody'), (utab === 'ppp'
     ? rows.map((x) => `<tr class="${x.online ? '' : 'off'}"><td><span class="dot ${x.online ? 'up' : x.disabled ? '' : 'down'}" title="${x.online ? 'online' : x.disabled ? 'disabled' : 'offline'}"></span></td><td class="mono b">${e(x.name)}</td><td>${e(x.profile || '-')}</td><td class="mono">${e(x.address || '-')}</td><td class="mono small">${e(x.caller || '-')}</td><td class="num">${x.online ? NM.uptime(x.uptime) : '-'}</td>${rate(x.down, 'rx')}${rate(x.up, 'tx')}<td class="small muted">${x.online ? '' : e(x.last_out || '-')}${!x.online && x.last_reason ? `<br>${e(x.last_reason)}` : ''}</td><td class="small muted">${e(x.comment || '')}</td></tr>`)
     : rows.map((x) => `<tr><td class="mono b">${e(x.user)}</td><td class="mono">${e(x.address || '-')}</td><td class="mono small">${e(x.mac || '-')}</td><td class="num">${NM.uptime(x.uptime)}</td><td>${e(x.login_by || '-')}</td>${rate(x.down, 'rx')}${rate(x.up, 'tx')}<td class="num small">${NM.bytes(x.bytes_out)} / ${NM.bytes(x.bytes_in)}</td><td class="small muted">${e(x.server || '-')}</td></tr>`)
-  ).join('') || empty(utab === 'ppp' ? (sess.ppp ? 'Tidak ada user yang cocok.' : 'PPP tidak aktif / user API tidak punya izin.') : 'Tidak ada user hotspot aktif.');
+  ).join('') || empty(utab === 'ppp' ? (sess.ppp ? 'Tidak ada user yang cocok.' : 'PPP tidak aktif / user API tidak punya izin.') : 'Tidak ada user hotspot aktif.'));
 }
 document.querySelectorAll('#utab button').forEach((b) => b.onclick = () => { document.querySelectorAll('#utab button').forEach((x) => x.classList.remove('on')); b.classList.add('on'); utab = b.dataset.t; usort = null; renderUsers(lastC, lastD); });
 document.querySelectorAll('#ufilter button').forEach((b) => b.onclick = () => { document.querySelectorAll('#ufilter button').forEach((x) => x.classList.remove('on')); b.classList.add('on'); ufilter = b.dataset.f; renderUsers(lastC, lastD); });
 document.getElementById('uq').oninput = () => renderUsers(lastC, lastD);
 
 document.querySelectorAll('#range button').forEach((b) => b.onclick = () => { document.querySelectorAll('#range button').forEach((x) => x.classList.remove('on')); b.classList.add('on'); hours = +b.dataset.h; load(); });
-load(); setInterval(load, 30000);
+load(); setInterval(() => { if (!document.hidden) load(); }, 15000);
 </script>
 @endpush

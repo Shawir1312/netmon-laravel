@@ -6,7 +6,7 @@
   <div>
     <div class="eyebrow">Network Operations Center</div>
     <h1>Dashboard</h1>
-    <div class="lead">Server lokal, VPS &amp; MikroTik cabang · refresh berikutnya <b id="next">-</b></div>
+    <div class="lead">Server lokal, VPS &amp; MikroTik cabang · <span class="live-pill" id="live"><i></i>LIVE</span> diperbarui otomatis di latar belakang · <b id="ago">memuat…</b></div>
     <div class="uline"></div>
   </div>
   <div class="spacer"></div>
@@ -14,7 +14,6 @@
   <a class="btn" href="{{ route('admin.mikrotiks.create') }}"><x-icon name="plus" size="15" />MikroTik</a>
   <a class="btn primary" href="{{ route('admin.servers.create') }}"><x-icon name="plus" size="15" />Server</a>
 </div>
-<div class="progress"><i id="pbar"></i></div>
 
 @unless ($schedulerOk)
   <div class="alert warn">
@@ -38,15 +37,15 @@ let view = localStorage.getItem('nm-view-admin') || 'card', last = null;
 const seg = (v) => document.querySelectorAll('#view button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
 document.querySelectorAll('#view button').forEach((b) => b.onclick = () => { view = b.dataset.v; localStorage.setItem('nm-view-admin', view); seg(view); draw(); });
 seg(view);
-const cd = NM.countdown(document.getElementById('pbar'), document.getElementById('next'), 15);
 function draw() {
   NM.dashboard(document.getElementById('root'), last, { view, href: (c) => (c.kind === 'server' ? srvUrl : mtUrl) + '/' + c.id,
     emptyHint: 'Mulai dengan menambahkan Server atau MikroTik lewat tombol di kanan atas.' });
 }
 async function load() {
-  try { last = await (await fetch(@json(route('admin.status', absolute: false)), { headers: { Accept: 'application/json' } })).json(); draw(); } catch (e) { console.error(e); }
-  cd.reset();
+  const r = await fetch(@json(route('admin.status', absolute: false)), { headers: { Accept: 'application/json' } });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  last = await r.json(); draw();
 }
-load(); cd.start(); setInterval(load, 15000);
+NM.live({ load, sec: 10, pill: document.getElementById('live'), ago: document.getElementById('ago') });
 </script>
 @endpush

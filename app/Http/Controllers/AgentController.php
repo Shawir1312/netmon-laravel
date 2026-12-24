@@ -38,10 +38,16 @@ class AgentController extends Controller
             'ips' => 'nullable|array|max:20', 'ips.*.if' => 'nullable|string|max:50', 'ips.*.addr' => 'nullable|string|max:64',
             'procs' => 'nullable|integer', 'tcp_conn' => 'nullable|integer', 'reboot_required' => 'nullable|boolean',
             'hw' => 'nullable|array',
+            'ping' => 'nullable|array', 'ping.target' => 'nullable|string|max:100', 'ping.avg' => 'nullable|numeric', 'ping.min' => 'nullable|numeric',
+            'ping.max' => 'nullable|numeric', 'ping.loss' => 'nullable|numeric|min:0|max:100', 'ping.method' => 'nullable|string|max:10',
             'services' => 'nullable|array|max:100', 'services.*.name' => 'required|string|max:100', 'services.*.state' => 'required|string|max:30',
         ]);
         $d['hw'] = self::hardware($d['hw'] ?? null);
         if ($d['hw'] === null) unset($d['hw']);
+        if (isset($d['ping'])) {
+            $d['ping'] = array_intersect_key($d['ping'], array_flip(['target', 'avg', 'min', 'max', 'loss', 'method']));
+            if (isset($d['ping']['loss'])) $d['ping']['loss'] = round((float) $d['ping']['loss']);
+        }
         $d['ip'] = $request->ip();
 
         $server->forceFill(['last_seen' => now(), 'last_data' => $d])->save();
@@ -52,6 +58,7 @@ class AgentController extends Controller
                 'cpu' => $d['cpu'] ?? null, 'mem' => Health::pct($d['mem_used'] ?? 0, $d['mem_total'] ?? 0),
                 'rx' => $d['net_rx'] ?? null, 'tx' => $d['net_tx'] ?? null,
                 'disk_r' => $d['disk_read'] ?? null, 'disk_w' => $d['disk_write'] ?? null,
+                'lat' => $d['ping']['avg'] ?? null,
             ]);
         }
         $alerts->process($server, $server->label(), Health::server($server));
@@ -60,6 +67,7 @@ class AgentController extends Controller
             'ok' => true,
             'interval' => (int) Setting::num('agent_interval'),
             'services' => $server->serviceList(),
+            'ping_target' => (string) Setting::get('ping_target', '8.8.8.8'),
         ]);
     }
 

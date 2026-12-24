@@ -21,10 +21,9 @@
     <div>
       <div class="eyebrow">Network Operations Center</div>
       <h1>Overview</h1>
-      <div class="lead">Kesehatan server lokal, VPS &amp; MikroTik cabang secara real-time · refresh berikutnya <b id="next">-</b></div>
+      <div class="lead">Kesehatan server lokal, VPS &amp; MikroTik cabang secara real-time · <span class="live-pill" id="live"><i></i>LIVE</span> diperbarui otomatis di latar belakang · <b id="ago">memuat…</b></div>
     </div>
   </div>
-  <div class="progress"><i id="pbar"></i></div>
 
   @include('partials.overview')
 
@@ -43,7 +42,6 @@ const seg = (id, key, val) => document.querySelectorAll(`#${id} button`).forEach
 document.querySelectorAll('#view button').forEach((b) => b.onclick = () => { view = b.dataset.v; localStorage.setItem('nm-view', view); seg('view', 'v', view); draw(); });
 document.querySelectorAll('#filter button').forEach((b) => b.onclick = () => { filter = b.dataset.f; seg('filter', 'f', filter); draw(); });
 seg('view', 'v', view);
-const cd = NM.countdown(document.getElementById('pbar'), document.getElementById('next'), REFRESH);
 
 function draw() {
   if (!last) return;
@@ -52,6 +50,7 @@ function draw() {
 async function load() {
   try {
     const r = await fetch(@json(url('/status.json')).replace(/^https?:/, location.protocol), { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
     last = await r.json();
     draw();
     const s = last.summary, ov = document.getElementById('overall');
@@ -62,11 +61,10 @@ async function load() {
   } catch (e) {
     console.error(e);
     const ov = document.getElementById('overall'); ov.className = 'badge offline'; ov.textContent = 'Dashboard tidak terhubung';
+    throw e;
   }
-  cd.reset();
 }
-load(); cd.start();
-setInterval(load, REFRESH * 1000);
+NM.live({ load, sec: REFRESH, pill: document.getElementById('live'), ago: document.getElementById('ago') });
 </script>
 </body>
 </html>

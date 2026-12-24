@@ -37,6 +37,7 @@ class Health
             if ($sv['state'] !== 'active') $issues[] = ['key' => 'svc:'.$sv['name'], 'msg' => "Service {$sv['name']} {$sv['state']}"];
         }
         if (! empty($d['reboot_required'])) $issues[] = ['key' => 'reboot', 'msg' => 'Perlu reboot (update kernel)', 'soft' => true];
+        if ($s->type !== 'vps') self::pingIssues($d['ping'] ?? null, $issues);
 
         $hard = array_filter($issues, fn ($i) => empty($i['soft']));
         return ['status' => $hard ? 'warning' : 'online', 'issues' => $issues];
@@ -57,8 +58,23 @@ class Health
         if ($mem !== null && $mem >= Setting::num('warn_mem')) $issues[] = ['key' => 'mem', 'msg' => "RAM tinggi {$mem}%"];
         if (($d['temperature'] ?? null) !== null && $d['temperature'] >= Setting::num('warn_temp')) $issues[] = ['key' => 'temp', 'msg' => "Suhu {$d['temperature']}°C"];
         if (! empty($d['wan']) && $d['wan']['running'] === false) $issues[] = ['key' => 'wan', 'msg' => "WAN {$d['wan']['name']} down"];
+        self::pingIssues($d['ping'] ?? null, $issues);
 
         return ['status' => $issues ? 'warning' : 'online', 'issues' => $issues];
+    }
+
+    /** Peringatan kualitas internet dari hasil ping perangkat itu sendiri. */
+    private static function pingIssues(?array $p, array &$issues): void
+    {
+        if (! $p || ($p['loss'] ?? null) === null) return;
+        $t = $p['target'] ?? 'internet';
+        if ($p['loss'] >= 100) {
+            $issues[] = ['key' => 'ping', 'msg' => "Internet putus: ping ke {$t} gagal (100% loss)"];
+        } elseif ($p['loss'] >= Setting::num('warn_loss')) {
+            $issues[] = ['key' => 'ping', 'msg' => "Packet loss {$p['loss']}% ke {$t}"];
+        } elseif (($p['avg'] ?? null) !== null && $p['avg'] >= Setting::num('warn_ping')) {
+            $issues[] = ['key' => 'ping', 'msg' => "Ping ke {$t} tinggi {$p['avg']} ms"];
+        }
     }
 
     /** Ringkasan untuk kartu (dipakai halaman publik & admin). */
@@ -87,6 +103,7 @@ class Health
             'kernel' => $d['kernel'] ?? null, 'cpu_model' => $d['cpu_model'] ?? null,
             'reboot' => ! empty($d['reboot_required']),
             'hw' => $d['hw'] ?? null,
+            'ping' => $s->type === 'vps' ? null : ($d['ping'] ?? null),
             'last_seen' => $s->last_seen?->timestamp,
         ];
     }
@@ -110,6 +127,7 @@ class Health
             'mem_total' => $d['mem_total'] ?? null, 'mem_used' => isset($d['mem_total']) ? $d['mem_total'] - $d['mem_free'] : null,
             'hdd' => isset($d['hdd_total']) ? self::pct($d['hdd_total'] - $d['hdd_free'], $d['hdd_total']) : null,
             'voltage' => $d['voltage'] ?? null,
+            'ping' => $d['ping'] ?? null,
             'if_up' => collect($d['interfaces'] ?? [])->where('running', true)->count(),
             'if_total' => count($d['interfaces'] ?? []),
             'last_seen' => $m->last_seen?->timestamp,
@@ -133,6 +151,9 @@ class Health
         $active = array_filter($all, fn ($x) => in_array($x['status'], ['online', 'warning', 'offline']));
         $up = count(array_filter($active, fn ($x) => $x['status'] !== 'offline'));
         $lat = array_filter(array_column($mikrotiks, 'latency'), fn ($v) => $v !== null);
+        // ping ke internet dari MikroTik & server lokal (bukan dari VPS)
+        $pings = array_values(array_filter(array_map(fn ($x) => $x['status'] !== 'offline' ? ($x['ping'] ?? null) : null, $all), fn ($p) => $p && ($p['loss'] ?? null) !== null));
+        $pAvg = array_filter(array_column($pings, 'avg'), fn ($v) => $v !== null);
         $rx = array_sum(array_map(fn ($m) => $m['wan']['rx_bps'] ?? 0, array_filter($mikrotiks, fn ($m) => $m['status'] !== 'offline')));
         $tx = array_sum(array_map(fn ($m) => $m['wan']['tx_bps'] ?? 0, array_filter($mikrotiks, fn ($m) => $m['status'] !== 'offline')));
 
@@ -165,6 +186,10 @@ class Health
                 'availability' => $active ? round($up / count($active) * 100, 1) : null,
                 'up' => $up, 'monitored' => count($active),
                 'avg_latency' => $lat ? round(array_sum($lat) / count($lat)) : null,
+                'ping_avg' => $pAvg ? round(array_sum($pAvg) / count($pAvg), 1) : null,
+                'ping_loss' => $pings ? max(array_column($pings, 'loss')) : null,
+                'ping_count' => count($pings), 'ping_down' => count(array_filter($pings, fn ($p) => $p['loss'] >= 100)),
+                'ping_target' => Setting::get('ping_target'),
                 'wan_rx' => $rx, 'wan_tx' => $tx,
                 'avg_cpu' => ($c = array_filter(array_column($all, 'cpu'), fn ($v) => $v !== null)) ? round(array_sum($c) / count($c), 1) : null,
             ],
@@ -183,6 +208,7 @@ class Health
         return [
             'server' => MetricHistory::aggregate('server', $sid, $hours, 144, true),
             'mikrotik' => MetricHistory::aggregate('mikrotik', $mid, $hours, 144, true),
+            'local' => MetricHistory::aggregate('server', array_column(array_filter($overview['servers'], fn ($s) => $s['type'] !== 'vps'), 'id'), $hours, 144, true),
         ];
     }
 }

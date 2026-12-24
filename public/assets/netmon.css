@@ -330,3 +330,44 @@ pre.code{background:var(--input);border:1px solid var(--line);border-radius:9px;
 .utable tr.off td{opacity:.72}
 .utable td.b{font-weight:600}
 .stat.warnv .v small{color:var(--warn)}
+
+/* ================= Realtime & latar animasi ================= */
+/* latar: cahaya bergerak pelan + grid halus (ringan, hanya CSS) */
+body::before,body::after{content:'';position:fixed;inset:-20%;z-index:-1;pointer-events:none}
+body::before{
+  background:
+    radial-gradient(38% 32% at 20% 25%,rgba(79,124,255,.16),transparent 70%),
+    radial-gradient(34% 30% at 80% 70%,rgba(124,92,255,.13),transparent 70%),
+    radial-gradient(28% 26% at 65% 15%,rgba(56,189,248,.10),transparent 70%);
+  animation:nm-drift 28s ease-in-out infinite alternate;filter:blur(10px)}
+body::after{inset:0;opacity:.55;
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:44px 44px;
+  -webkit-mask-image:radial-gradient(ellipse at 50% 0%,#000 10%,transparent 75%);mask-image:radial-gradient(ellipse at 50% 0%,#000 10%,transparent 75%)}
+[data-theme=light] body::before{opacity:.55}
+[data-theme=light] body::after{opacity:.4}
+@keyframes nm-drift{0%{transform:translate3d(0,0,0) scale(1)}50%{transform:translate3d(4%,3%,0) scale(1.06)}100%{transform:translate3d(-3%,5%,0) scale(1.02)}}
+.panel,.kpi,.card{backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+
+/* indikator LIVE */
+.live-pill{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:800;letter-spacing:.08em;color:var(--ok);
+  background:var(--ok-bg);border:1px solid color-mix(in srgb,var(--ok) 35%,transparent);padding:1px 9px 1px 7px;border-radius:99px;vertical-align:1px}
+.live-pill i{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 var(--ok);animation:nm-pulse 1.8s infinite}
+.live-pill.sync i{animation-duration:.5s}
+.live-pill.err{color:var(--bad);background:var(--bad-bg);border-color:color-mix(in srgb,var(--bad) 35%,transparent)}
+.live-pill.err i{background:var(--bad);animation:none}
+@keyframes nm-pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--ok) 70%,transparent)}70%{box-shadow:0 0 0 7px transparent}100%{box-shadow:0 0 0 0 transparent}}
+
+/* transisi halus saat nilai berubah */
+.ring circle{transition:stroke-dasharray .9s cubic-bezier(.4,0,.2,1),stroke .4s}
+.sbar .bar i,.lb .bar i,.kpi .line i,.mini i,.disks .bar i{transition:width .8s cubic-bezier(.4,0,.2,1),background .4s}
+.card{transition:border-color .4s,box-shadow .4s,transform .25s}
+a.card:hover{transform:translateY(-2px)}
+.badge{transition:background .4s,color .4s}
+.nm-flash{animation:nm-flash 1.1s ease-out}
+@keyframes nm-flash{0%{text-shadow:0 0 14px color-mix(in srgb,var(--accent) 90%,transparent);color:var(--accent)}100%{text-shadow:none}}
+/* kartu bermasalah berdenyut pelan */
+.card.offline{animation:nm-alarm 2.4s ease-in-out infinite}
+@keyframes nm-alarm{0%,100%{box-shadow:0 0 0 0 transparent}50%{box-shadow:0 0 0 3px var(--bad-bg),0 0 26px -6px var(--bad)}}
+.stat.good .v{color:var(--ok)}
+@media (prefers-reduced-motion:reduce){body::before,.card.offline,.live-pill i{animation:none}}

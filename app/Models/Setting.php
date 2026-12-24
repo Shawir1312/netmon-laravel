@@ -15,7 +15,7 @@ class Setting extends Model
 
     public const DEFAULTS = [
         'site_title'     => 'NOC Monitor',
-        'public_refresh' => '15',   // detik, refresh halaman monitor publik
+        'public_refresh' => '10',   // detik, refresh halaman monitor publik
         'poll_interval'  => '30',   // detik, polling MikroTik
         'agent_interval' => '30',   // detik, interval kirim agent server
         'offline_after'  => '120',  // detik tanpa laporan -> offline
@@ -23,6 +23,9 @@ class Setting extends Model
         'warn_mem'       => '90',
         'warn_disk'      => '90',
         'warn_temp'      => '75',
+        'ping_target'    => '8.8.8.8', // dipakai MikroTik & agent server untuk cek internet
+        'warn_ping'      => '150',     // ms
+        'warn_loss'      => '20',      // % packet loss
         'history_hours'  => '48',
         'public_show_events' => '1',
         'telegram_token' => '',

@@ -78,9 +78,11 @@ class NetmonTest extends TestCase
 
         $this->actingAs($u)->put('/admin/settings', [
             'site_title' => 'NOC Kantor', 'public_refresh' => 10, 'poll_interval' => 20, 'agent_interval' => 15, 'offline_after' => 90,
-            'warn_cpu' => 80, 'warn_mem' => 85, 'warn_disk' => 85, 'warn_temp' => 70, 'history_hours' => 24,
+            'warn_cpu' => 80, 'warn_mem' => 85, 'warn_disk' => 85, 'warn_temp' => 70, 'history_hours' => 24, 'ping_target' => 'google.com', 'warn_ping' => 120, 'warn_loss' => 10,
         ])->assertRedirect();
         $this->get('/')->assertSee('NOC Kantor');
+        $this->assertSame('google.com', \App\Models\Setting::get('ping_target'));
+        $this->actingAs($u)->put('/admin/settings', ['site_title' => 'x', 'ping_target' => '8.8.8.8; rm -rf /'])->assertSessionHasErrors('ping_target');
     }
 
     public function test_agent_report_dan_alert(): void
@@ -175,5 +177,28 @@ class NetmonTest extends TestCase
         $this->assertSame(8000, $r['hotspot'][0]['down']); // (12000-2000)*8/10
         $this->assertSame(800, $r['hotspot'][0]['up']);
         $this->assertSame([2000.0, 12000.0], $map['hs:AA']);
+    }
+
+    public function test_ping_internet_dari_perangkat(): void
+    {
+        $this->assertEqualsWithDelta(12.345, RouterOsClient::parseMs('12ms345us'), 0.0001);
+        $this->assertEqualsWithDelta(1005.0, RouterOsClient::parseMs('1s5ms'), 0.0001);
+        $this->assertEqualsWithDelta(0.5, RouterOsClient::parseMs('500us'), 0.0001);
+
+        $local = Server::create(['name' => 'L', 'type' => 'local', 'enabled' => true, 'is_public' => true]);
+        $r = $this->report($local, ['ping' => ['target' => '8.8.8.8', 'avg' => null, 'loss' => 100]])->assertOk();
+        $this->assertSame('8.8.8.8', $r->json('ping_target'));
+        $issues = \App\Services\Health::server($local->fresh())['issues'];
+        $this->assertContains('ping', array_column($issues, 'key'));
+
+        // VPS: ping tidak dinilai & tidak ditampilkan
+        $vps = Server::create(['name' => 'V', 'type' => 'vps', 'enabled' => true, 'is_public' => true]);
+        $this->report($vps, ['ping' => ['target' => '8.8.8.8', 'avg' => 300, 'loss' => 100]])->assertOk();
+        $this->assertNotContains('ping', array_column(\App\Services\Health::server($vps->fresh())['issues'], 'key'));
+        $this->assertNull(\App\Services\Health::serverCard($vps->fresh())['ping']);
+
+        $o = \App\Services\Health::overview(true);
+        $this->assertSame(1, $o['summary']['ping_count']);
+        $this->assertSame(1, $o['summary']['ping_down']);
     }
 }

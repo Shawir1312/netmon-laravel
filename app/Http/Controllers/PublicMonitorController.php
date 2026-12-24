@@ -15,7 +15,7 @@ class PublicMonitorController extends Controller
     {
         return view('public.monitor', [
             'title' => Setting::get('site_title'),
-            'refresh' => max(5, (int) Setting::num('public_refresh')),
+            'refresh' => min(10, max(3, (int) Setting::num('public_refresh'))),
         ]);
     }
 
